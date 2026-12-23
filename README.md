@@ -67,6 +67,41 @@ ssh -L 8780:127.0.0.1:8780 <user>@<server>
 
 Then open <http://127.0.0.1:8780>.
 
+## Create a machine
+
+This starts something that costs money. The page shows the price first, and nothing is made until you confirm.
+
+1. Choose **New machine**, then start from **development PC** or **small agent PC**. Both only fill in the form; you can change everything.
+2. Fill in the rest:
+
+   | Field | What to choose |
+   | --- | --- |
+   | Name | 1 to 15 letters, digits or hyphens, starting with a letter; not the name of another machine |
+   | System | Windows Server 2025 or 2022; the newest image is used |
+   | Processor type | E5 is faster, E4 is cheaper |
+   | OCPUs | 2 threads each. The Windows license is charged per OCPU, so fewer save the most |
+   | Memory | 1 to 64 GB per OCPU |
+   | Disk | at least 50 GB; it costs money while the machine is stopped, too |
+   | Network | one that this server reaches, best a private one with a NAT gateway |
+   | Public address | leave it off, unless the machine must be reached from the internet |
+
+3. Press **Check the price**. It shows the price per 24 h running, running 8 h a day and stopped, and what all machines cost together. Over `maxPerDay` it refuses.
+4. Press **Create**. The machine appears in the list as PROVISIONING, then RUNNING. Windows needs some more minutes for its first start.
+5. Log in as described under [Remote Desktop](#remote-desktop).
+6. **Stop** it in the list when you don't need it: then only the disk costs money. Shutting down inside Windows may not stop the billing, so check that the list says STOPPED.
+
+If it doesn't work:
+
+| Message | What to do |
+| --- | --- |
+| No clear answer | Press **Try again**. It can't make a second machine |
+| Oracle refused it: NotAuthorizedOrNotFound | The monitor's Oracle user lacks a right: compare its policy with [Set up](#set-up) |
+| Oracle refused it: LimitExceeded or QuotaExceeded | Choose a smaller size or the other processor type, or ask Oracle for a higher limit |
+| Out of host capacity | Oracle has no room now: try later, or the other processor type |
+| The price or the cost limit can't be checked | Wait until the machine list can be read again |
+
+This program can't delete machines yet; use the Oracle console, and choose there whether the disk (boot volume) goes too.
+
 ## Remote Desktop
 
 "Remote Desktop" beside a Windows machine shows its private address, the SSH tunnel command to run on your own computer, and the address to connect to. Port 3389 needs no opening to the internet, only to this server: the network's firewall rules must allow TCP 3389 from its private address.

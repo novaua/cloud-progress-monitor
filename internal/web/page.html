@@ -15,18 +15,18 @@
 {{else}}
 <p class="sum"><strong>{{usd .PerDay}}</strong> per 24 h as it stands now, of at most {{usd .Max}}{{if not .Exact}}, without machines of unknown price{{end}}. Updated {{ago .Updated}} ago.</p>
 {{if .Machines}}
-<div class="scroll"><table>
+<div class="scroll"><table class="machines">
 <thead><tr><th>Machine</th><th>State</th><th>Size</th><th>Private IP</th><th>Running</th><th class="n">Per 24 h</th><th class="n">Cost so far</th><th></th></tr></thead>
 <tbody>
 {{range .Machines}}<tr>
-<td><strong>{{.Name}}</strong><small>{{or .OS "unknown system"}}</small></td>
-<td><span class="state {{if eq .State "RUNNING"}}on{{else if or (eq .State "STOPPED") (eq .State "TERMINATED")}}off{{else}}busy{{end}}">{{.State}}</span></td>
-<td>{{num .OCPUs}} OCPU, {{num .MemoryGB}} GB<small>{{.Shape}}{{if .DiskGB}}, {{num .DiskGB}} GB disk{{end}}</small></td>
-<td>{{or .IP "–"}}</td>
-<td>{{span .Running}}<small>{{if not .RunningSince.IsZero}}{{if .SinceExact}}since{{else}}since before{{end}} {{utc .RunningSince}}{{end}}</small></td>
-<td class="n">{{if .PriceKnown}}{{usd .PerDay}}<small>{{if eq .State "RUNNING"}}stopped {{usd .StopPerDay}}{{else if eq .State "STOPPED"}}running {{usd .RunPerDay}}{{end}}</small>{{else}}unknown{{end}}</td>
-<td class="n">{{if not .CostComplete}}at least {{end}}{{usd .Cost}}<small>since {{utc .FirstSeen}}</small></td>
-<td>{{if or (eq .State "RUNNING") (eq .State "STOPPED")}}<form method="post" action="/confirm"><input type="hidden" name="machine" value="{{key .ID}}">{{if eq .State "RUNNING"}}<button name="action" value="stop">Stop…</button>{{else}}<button name="action" value="start">Start…</button>{{end}}</form>{{end}}{{if and .Windows (ne .State "TERMINATED")}}<small><a href="/desktop?machine={{key .ID}}">Remote Desktop</a></small>{{end}}</td>
+<td data-label="Machine"><strong>{{.Name}}</strong><small>{{or .OS "unknown system"}}</small></td>
+<td data-label="State"><span class="state {{if eq .State "RUNNING"}}on{{else if or (eq .State "STOPPED") (eq .State "TERMINATED")}}off{{else}}busy{{end}}">{{.State}}</span></td>
+<td data-label="Size">{{num .OCPUs}} OCPU, {{num .MemoryGB}} GB<small>{{.Shape}}{{if .DiskGB}}, {{num .DiskGB}} GB disk{{end}}</small></td>
+<td data-label="Private IP">{{or .IP "–"}}</td>
+<td data-label="Running">{{span .Running}}<small>{{if not .RunningSince.IsZero}}{{if .SinceExact}}since{{else}}since before{{end}} <span class="date">{{utc .RunningSince}}</span>{{end}}</small></td>
+<td class="n" data-label="Per 24 h">{{if .PriceKnown}}{{usd .PerDay}}<small>{{if eq .State "RUNNING"}}stopped {{usd .StopPerDay}}{{else if eq .State "STOPPED"}}running {{usd .RunPerDay}}{{end}}</small>{{else}}unknown{{end}}</td>
+<td class="n" data-label="Cost so far">{{if not .CostComplete}}at least {{end}}{{usd .Cost}}<small>since <span class="date">{{utc .FirstSeen}}</span></small></td>
+<td data-label="">{{if or (eq .State "RUNNING") (eq .State "STOPPED")}}<form method="post" action="/confirm"><input type="hidden" name="machine" value="{{key .ID}}">{{if eq .State "RUNNING"}}<button name="action" value="stop">Stop…</button>{{else}}<button name="action" value="start">Start…</button>{{end}}</form>{{end}}{{if and .Windows (ne .State "TERMINATED")}}<small><a href="/desktop?machine={{key .ID}}">Remote Desktop</a></small>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table></div>
