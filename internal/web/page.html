@@ -20,7 +20,7 @@
 <tbody>
 {{range .Machines}}<tr>
 <td data-label="Machine"><strong>{{.Name}}</strong><small>{{or .OS "unknown system"}}</small></td>
-<td data-label="State"><span class="state {{if eq .State "RUNNING"}}on{{else if or (eq .State "STOPPED") (eq .State "TERMINATED")}}off{{else}}busy{{end}}">{{.State}}</span></td>
+<td data-label="State"><span class="state {{if eq .State "RUNNING"}}on{{else if or (eq .State "STOPPED") (eq .State "TERMINATED")}}off{{else}}busy{{end}}">{{.State}}</span>{{if eq .Desktop "ready"}}<small class="on">Ready for Remote Desktop</small>{{else if eq .Desktop "starting"}}<small class="busy">Windows is starting</small>{{else if eq .Desktop "silent"}}<small class="busy">No answer on port 3389</small>{{end}}</td>
 <td data-label="Size">{{num .OCPUs}} OCPU, {{num .MemoryGB}} GB<small>{{.Shape}}{{if .DiskGB}}, {{num .DiskGB}} GB disk{{end}}</small></td>
 <td data-label="Private IP">{{or .IP "–"}}</td>
 <td data-label="Running">{{span .Running}}<small>{{if not .RunningSince.IsZero}}{{if .SinceExact}}since{{else}}since before{{end}} <span class="date">{{utc .RunningSince}}</span>{{end}}</small></td>

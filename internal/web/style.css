@@ -20,7 +20,7 @@ th, td { padding: 10px 12px; text-align: left; vertical-align: top; white-space:
 th { font-size: 13px; color: var(--dim); }
 td { border-top: 1px solid var(--line); }
 .n { text-align: right; font-variant-numeric: tabular-nums; }
-small { display: block; color: var(--dim); }
+small { display: block; color: var(--dim); } small.on { color: var(--on); } small.busy { color: var(--busy); }
 .state { font-weight: 600; } .on { color: var(--on); } .busy { color: var(--busy); } .off { color: var(--dim); }
 .foot { color: var(--dim); font-size: 13px; }
 h2 { font-size: 16px; margin: 24px 0 8px; }

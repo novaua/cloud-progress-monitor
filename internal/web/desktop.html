@@ -6,7 +6,10 @@
 <p><a href="/">Back to the machines</a></p>
 <h1>Remote Desktop: {{.Name}}</h1>
 {{with .Err}}<p class="note bad" role="alert">{{.}}</p>{{end}}
-{{if ne .State "RUNNING"}}<p class="note">This machine is {{.State}}. You can connect only while it is RUNNING.</p>{{end}}
+{{if ne .State "RUNNING"}}<p class="note">This machine is {{.State}}. You can connect only while it is RUNNING.</p>
+{{else if eq .Answers "ready"}}<p class="note on">It answers on port 3389: ready for Remote Desktop.</p>
+{{else if eq .Answers "starting"}}<p class="note">Windows is starting: it doesn't answer on port 3389 yet. A first start takes some minutes.</p>
+{{else if eq .Answers "silent"}}<p class="note bad">It doesn't answer on port 3389, though it has been running for more than 20 minutes. If Windows isn't just restarting, check that the network's firewall rules allow TCP 3389 from this server, and the firewall in Windows.</p>{{end}}
 {{if .IP}}<p>Private address: <code>{{.IP}}</code></p>
 <h2>1. Open the tunnel</h2>
 <p>Run this on your own computer and leave it open:</p>

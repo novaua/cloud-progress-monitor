@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"net/url"
@@ -10,12 +11,15 @@ import (
 	"testing"
 
 	"github.com/novaua/cloud-progress-monitor/internal/control"
+	"github.com/novaua/cloud-progress-monitor/internal/monitor"
 	"github.com/novaua/cloud-progress-monitor/internal/oci/ocitest"
 )
 
 func TestDesktop(t *testing.T) {
 	r := newRig(t)
 	id := r.sim.Add("dev-pc", "RUNNING", 2, 16, 256)
+	answers := true
+	r.mon.Probe = func(context.Context, string) bool { return answers }
 	r.mon.Poll(t.Context())
 	r.snap = r.mon.Snapshot()
 	page, form := "/desktop?machine="+control.Key(id), url.Values{"machine": {control.Key(id)}}
@@ -33,7 +37,7 @@ func TestDesktop(t *testing.T) {
 	}
 	w := r.do("GET", page, nil)
 	b := w.Body.String()
-	for _, want := range []string{"ssh -N -L 127.0.0.1:33010:10.0.1.10:3389 me@bridge.example", ">127.0.0.1:33010<", "Show the initial password"} {
+	for _, want := range []string{"ssh -N -L 127.0.0.1:33010:10.0.1.10:3389 me@bridge.example", ">127.0.0.1:33010<", "Show the initial password", "ready for Remote Desktop"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("%q is missing in\n%s", want, b)
 		}
@@ -80,6 +84,21 @@ func TestDesktop(t *testing.T) {
 	}
 	if w := r.do("GET", "/desktop?machine=other", nil); w.Code != 404 {
 		t.Errorf("unknown machine: %d", w.Code)
+	}
+	if b := r.do("GET", "/", nil).Body.String(); !strings.Contains(b, "Ready for Remote Desktop") {
+		t.Errorf("the list doesn't say it is ready:\n%s", b)
+	}
+	answers = false
+	r.mon.Poll(t.Context())
+	r.snap = r.mon.Snapshot()
+	for p, want := range map[string]string{"/": "Windows is starting", page: "Windows is starting"} {
+		if b := r.do("GET", p, nil).Body.String(); !strings.Contains(b, want) || strings.Contains(strings.ToLower(b), "ready for remote desktop") {
+			t.Errorf("%s: no %q in\n%s", p, want, b)
+		}
+	}
+	r.snap.Machines[0].Desktop = monitor.DesktopSilent
+	if b := r.do("GET", "/", nil).Body.String(); !strings.Contains(b, "No answer on port 3389") {
+		t.Error(b)
 	}
 	r.sim.SetState("dev-pc", "STOPPED")
 	r.mon.Poll(t.Context())

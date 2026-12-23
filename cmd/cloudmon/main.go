@@ -158,6 +158,7 @@ func serve(c *config) error {
 	if err != nil {
 		return err
 	}
+	m.Probe = monitor.ProbeDesktop
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
 	h, err := web.New(string(hash), c.SSHHost, m.Snapshot, ctl, 3*every, log)

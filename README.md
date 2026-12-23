@@ -86,7 +86,7 @@ This starts something that costs money. The page shows the price first, and noth
    | Public address | leave it off, unless the machine must be reached from the internet |
 
 3. Press **Check the price**. It shows the price per 24 h running, running 8 h a day and stopped, and what all machines cost together. Over `maxPerDay` it refuses.
-4. Press **Create**. The machine appears in the list as PROVISIONING, then RUNNING. Windows needs some more minutes for its first start.
+4. Press **Create**. The machine appears in the list as PROVISIONING, then RUNNING. Windows needs some more minutes for its first start: wait until the list says "Ready for Remote Desktop".
 5. Log in as described under [Remote Desktop](#remote-desktop).
 6. **Stop** it in the list when you don't need it: then only the disk costs money. Shutting down inside Windows may not stop the billing, so check that the list says STOPPED.
 
@@ -105,6 +105,8 @@ This program can't delete machines yet; use the Oracle console, and choose there
 ## Remote Desktop
 
 "Remote Desktop" beside a Windows machine shows its private address, the SSH tunnel command to run on your own computer, and the address to connect to. Port 3389 needs no opening to the internet, only to this server: the network's firewall rules must allow TCP 3389 from its private address.
+
+At every poll, the monitor tries that port on the running Windows machines' private addresses, without sending anything. The list then says "Windows is starting", "Ready for Remote Desktop" or, after 20 minutes, "No answer on port 3389".
 
 "Show the initial password" asks Oracle for the password the machine was made with. It is shown once per click and never saved or logged; the log says only that it was shown. Windows wants a new one at the first login, and Oracle doesn't know that one. This hasn't been tried with a real machine yet.
 

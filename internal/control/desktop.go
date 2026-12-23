@@ -16,6 +16,7 @@ type Desktop struct {
 	Key, Name, State string
 	IP               string // empty: not known yet
 	LocalPort        int    // the tunnel's end on the user's computer
+	Answers          monitor.Desktop
 }
 
 // Desktop finds the Windows machine with this key.
@@ -24,7 +25,7 @@ func (c *Control) Desktop(key string) (Desktop, error) {
 	if err != nil {
 		return Desktop{}, err
 	}
-	d := Desktop{Key: key, Name: m.Name, State: m.State}
+	d := Desktop{Key: key, Name: m.Name, State: m.State, Answers: m.Desktop}
 	// The address becomes part of a command to copy.
 	if a, err := netip.ParseAddr(m.IP); err == nil && a.Is4() {
 		// A port of its own for each machine of a /24, so that two tunnels can be open.

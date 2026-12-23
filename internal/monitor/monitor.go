@@ -42,6 +42,7 @@ type Machine struct {
 	Cost                       float64 // USD since first seen
 	CostComplete               bool    // false: some of the time had no known price
 	FirstSeen                  time.Time
+	Desktop                    Desktop
 }
 
 // Windows tells whether the machine is known to run Windows.
@@ -79,6 +80,10 @@ type Monitor struct {
 	stateFile    string
 	log          *slog.Logger
 	now          func() time.Time
+
+	// Probe tells whether Windows at this address answers on the Remote
+	// Desktop port; nil: not checked. Set it before the first poll.
+	Probe func(ctx context.Context, ip string) bool
 
 	polling sync.Mutex // held by Poll; guards the next three
 	usage   map[string]*usage
@@ -158,6 +163,7 @@ func (m *Monitor) Poll(ctx context.Context) {
 		}
 		return
 	}
+	m.desktops(ctx, machines, m.now())
 	if err := m.save(); err != nil {
 		warnings = append(warnings, "The state file can't be written: "+err.Error())
 	}
