@@ -88,6 +88,17 @@ func (s *Server) SetState(name, state string) {
 	}
 }
 
+// Rename changes a machine's name.
+func (s *Server) Rename(from, to string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for n := range s.instances {
+		if s.instances[n].Name == from {
+			s.instances[n].Name = to
+		}
+	}
+}
+
 // Changes are the changes made so far, such as "START dev-pc".
 func (s *Server) Changes() []string {
 	s.mu.Lock()
@@ -191,6 +202,40 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}
 		answer(200, inst)
+		return
+	}
+	if r.Method == "DELETE" {
+		q := r.URL.Query()
+		if q.Get("preserveDataVolumesCreatedAtLaunch") != "true" {
+			s.t.Error("data volumes aren't kept")
+		}
+		how, ok := map[string]string{"true": ", disk kept", "false": " with its disk"}[q.Get("preserveBootVolume")]
+		if !ok {
+			s.t.Error("a delete that doesn't say what happens to the disk")
+		}
+		if s.Refuse != 0 {
+			answer(s.Refuse, problem{"IncorrectState", "not now"})
+			return
+		}
+		for n := range s.instances {
+			i := &s.instances[n]
+			if i.ID != id || r.URL.Path != "/instances/"+id {
+				continue
+			}
+			if i.State == "TERMINATING" || i.State == "TERMINATED" {
+				answer(409, problem{"IncorrectState", "it is " + i.State})
+				return
+			}
+			i.State = "TERMINATING"
+			s.changes = append(s.changes, "DELETE "+i.Name+how)
+			if s.LoseAnswer {
+				s.LoseAnswer = false
+				panic(http.ErrAbortHandler)
+			}
+			w.WriteHeader(204)
+			return
+		}
+		answer(404, problem{"NotAuthorizedOrNotFound", "no such instance"})
 		return
 	}
 	switch {

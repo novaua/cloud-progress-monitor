@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -93,6 +95,13 @@ func (c *Client) Start(ctx context.Context, id, retryToken string) (Instance, er
 // Stop asks the system to shut down; Oracle cuts the power after 15 minutes.
 func (c *Client) Stop(ctx context.Context, id, retryToken string) (Instance, error) {
 	return c.action(ctx, id, "SOFTSTOP", retryToken)
+}
+
+// Terminate deletes an instance for good. Data volumes are always kept.
+func (c *Client) Terminate(ctx context.Context, id string, keepBootVolume bool) error {
+	q := url.Values{"preserveBootVolume": {strconv.FormatBool(keepBootVolume)}, "preserveDataVolumesCreatedAtLaunch": {"true"}}
+	_, err := c.do(ctx, http.MethodDelete, c.base+"/instances/"+url.PathEscape(id)+"?"+q.Encode(), nil, "", nil)
+	return err
 }
 
 func (c *Client) action(ctx context.Context, id, action, retryToken string) (i Instance, err error) {

@@ -26,7 +26,7 @@
 <td data-label="Running">{{span .Running}}<small>{{if not .RunningSince.IsZero}}{{if .SinceExact}}since{{else}}since before{{end}} <span class="date">{{utc .RunningSince}}</span>{{end}}</small></td>
 <td class="n" data-label="Per 24 h">{{if .PriceKnown}}{{usd .PerDay}}<small>{{if eq .State "RUNNING"}}stopped {{usd .StopPerDay}}{{else if eq .State "STOPPED"}}running {{usd .RunPerDay}}{{end}}</small>{{else}}unknown{{end}}</td>
 <td class="n" data-label="Cost so far">{{if not .CostComplete}}at least {{end}}{{usd .Cost}}<small>since <span class="date">{{utc .FirstSeen}}</span></small></td>
-<td data-label="">{{if or (eq .State "RUNNING") (eq .State "STOPPED")}}<form method="post" action="/confirm"><input type="hidden" name="machine" value="{{key .ID}}">{{if eq .State "RUNNING"}}<button name="action" value="stop">Stop…</button>{{else}}<button name="action" value="start">Start…</button>{{end}}</form>{{end}}{{if and .Windows (ne .State "TERMINATED")}}<small><a href="/desktop?machine={{key .ID}}">Remote Desktop</a></small>{{end}}</td>
+<td data-label="">{{if or (eq .State "RUNNING") (eq .State "STOPPED")}}<form method="post" action="/confirm"><input type="hidden" name="machine" value="{{key .ID}}">{{if eq .State "RUNNING"}}<button name="action" value="stop">Stop…</button>{{else}}<button name="action" value="start">Start…</button>{{end}}</form>{{end}}{{if and .Windows (ne .State "TERMINATED")}}<small><a href="/desktop?machine={{key .ID}}">Remote Desktop</a></small>{{end}}{{if or (eq .State "RUNNING") (eq .State "STOPPED")}}<small><a href="/delete?machine={{key .ID}}">Delete…</a></small>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table></div>

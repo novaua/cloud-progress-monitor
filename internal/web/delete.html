@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="narrow">
+<p><a href="/">Back to the machines</a></p>
+<h1>Delete {{.Op.Name}}</h1>
+{{with .Err}}<p class="note bad" role="alert">{{.}}</p>{{end}}
+<p>A deleted machine can't be brought back. If you only want to save money, stop it instead.</p>
+{{with .Op.Delete}}<form method="post" action="/delete" class="fields">
+<input type="hidden" name="machine" value="{{.Key}}">
+<fieldset><legend>Its disk{{if .DiskGB}}, {{num .DiskGB}} GB{{end}}</legend>
+<label class="check"><input type="radio" name="disk" value="delete" required{{if eq $.Disk "delete"}} checked{{end}}> Delete it too: everything on it is lost</label>
+<label class="check"><input type="radio" name="disk" value="keep" required{{if eq $.Disk "keep"}} checked{{end}}> Keep it: it goes on costing {{if .DiskKnown}}{{usd .DiskPerDay}} per 24 h{{else}}money{{end}}</label>
+</fieldset>
+<small>A kept disk isn't shown on this page or counted in its costs. Other volumes attached to the machine are always kept.</small>
+<label>Type the machine's name, {{$.Op.Name}} <input name="name" autocomplete="off" required></label>
+<button>Continue…</button>
+</form>{{end}}
+</main>
+</body>
+</html>

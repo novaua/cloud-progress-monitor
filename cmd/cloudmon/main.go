@@ -30,7 +30,7 @@ import (
 	"github.com/novaua/cloud-progress-monitor/internal/web"
 )
 
-const usage = `cloudmon shows, creates, starts and stops the machines of an Oracle Cloud account
+const usage = `cloudmon shows, creates, starts, stops and deletes the machines of an Oracle Cloud account
 on a local web page.
 
 Usage:

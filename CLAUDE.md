@@ -9,7 +9,7 @@ A small control panel (`cloudmon`) for the machines of an Oracle Cloud account. 
 | `cmd/cloudmon` | config, `serve`, `set-password` |
 | `internal/oci` | signed requests to Oracle's REST API; `ocitest` is a simulated account |
 | `internal/monitor` | polling, hours, costs, prices |
-| `internal/control` | start, stop, create: prepared, shown, then sent once |
+| `internal/control` | start, stop, create, delete: prepared, shown, then sent once |
 | `internal/web` | pages without JavaScript, login |
 | `deploy` | systemd unit, example config |
 

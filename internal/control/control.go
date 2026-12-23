@@ -1,4 +1,4 @@
-// Package control creates, starts and stops machines. Every change is
+// Package control creates, starts, stops and deletes machines. Every change is
 // prepared first, shown to the user with its price, and then sent once.
 package control
 
@@ -30,6 +30,7 @@ type API interface {
 	Start(ctx context.Context, id, retryToken string) (oci.Instance, error)
 	Stop(ctx context.Context, id, retryToken string) (oci.Instance, error)
 	Launch(ctx context.Context, l oci.Launch, retryToken string) (oci.Instance, error)
+	Terminate(ctx context.Context, id string, keepBootVolume bool) error
 	InitialCredentials(ctx context.Context, id string) (oci.Credentials, error)
 	Subnets(ctx context.Context, compartment string) ([]oci.Subnet, error)
 	AvailabilityDomains(ctx context.Context) ([]string, error)
@@ -46,14 +47,15 @@ const (
 // Op is a prepared change. The page shows it, and Run sends exactly it.
 type Op struct {
 	Token  string // also Oracle's retry token
-	Kind   string // start, stop or create
+	Kind   string // start, stop, create or delete
 	Name   string
 	Before float64 // USD per 24 h of all machines
 	After  float64
 	Create *Estimate
+	Delete *Deletion
 
 	made     time.Time
-	id       string // start, stop
+	id       string // all but create
 	launch   oci.Launch
 	adds     float64 // USD per 24 h
 	finished bool
@@ -172,10 +174,10 @@ func (c *Control) checkLimit(after float64) error {
 func (c *Control) checkSelf(ctx context.Context, id string) error {
 	self, err := c.self(ctx)
 	if err != nil {
-		return fmt.Errorf("It isn't known which machine this program runs on (%w), so no machine can be stopped from here.", err)
+		return fmt.Errorf("It isn't known which machine this program runs on (%w), so no machine can be stopped or deleted from here.", err)
 	}
 	if self == id {
-		return errors.New("This page runs on that machine: stopping it would cut you off. Use the Oracle console.")
+		return errors.New("This page runs on that machine: stopping or deleting it would cut you off. Use the Oracle console.")
 	}
 	return nil
 }
@@ -199,6 +201,9 @@ func (c *Control) remember(op *Op) *Op {
 
 // Prepare checks a start or stop of the machine with this key.
 func (c *Control) Prepare(ctx context.Context, kind, key string) (*Op, error) {
+	if kind != "start" && kind != "stop" { // the others need more than a click
+		return nil, errors.New("unknown action")
+	}
 	m, ok := c.machine(func(m monitor.Machine) bool { return Key(m.ID) == key })
 	if !ok {
 		return nil, errors.New("That machine isn't in the list any more.")
@@ -250,6 +255,8 @@ func (c *Control) allowed(ctx context.Context, op *Op) error {
 			}
 		}
 		return nil
+	case "delete":
+		return c.deletable(ctx, op, m)
 	}
 	return errors.New("unknown action")
 }
@@ -283,7 +290,7 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 			return *op, c.finish(op, Result{Text: err.Error()})
 		}
 	}
-	if op.Kind != "stop" {
+	if op.Kind == "start" || op.Kind == "create" {
 		full := op.adds
 		if m, ok := c.machine(func(m monitor.Machine) bool { return m.ID == op.id && op.id != "" }); ok {
 			full = m.RunPerDay
@@ -300,16 +307,22 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 		inst, err = c.api.Stop(ctx, op.id, op.Token)
 	case "create":
 		inst, err = c.api.Launch(ctx, op.launch, op.Token)
+	case "delete":
+		err = c.terminate(ctx, op)
 	}
 	var refused *oci.APIError
 	switch {
 	case err == nil:
-		if op.Kind == "stop" {
+		if op.Kind == "stop" || op.Kind == "delete" {
 			c.release(op.id)
 		}
 		if op.Kind == "create" {
 			op.id = inst.ID
 			c.reserve(op.Token, reservation{id: inst.ID, perDay: op.adds, until: c.now().Add(reserveTime)})
+		}
+		if op.Kind == "delete" {
+			c.finish(op, Result{OK: true, Text: op.deleted()})
+			break
 		}
 		c.finish(op, Result{OK: true, Text: map[string]string{
 			"start":  "Oracle is starting " + op.Name + ".",
@@ -352,7 +365,14 @@ func (c *Control) release(id string) {
 func (c *Control) finish(op *Op, r Result) Result {
 	op.finished, op.result = true, r
 	if r.OK {
-		c.record(op, "done", "")
+		detail := ""
+		if op.Delete != nil {
+			detail = "with its disk"
+			if op.Delete.KeepDisk {
+				detail = "disk kept"
+			}
+		}
+		c.record(op, "done", detail)
 	} else {
 		c.record(op, "refused", r.Text)
 	}

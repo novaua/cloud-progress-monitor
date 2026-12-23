@@ -138,6 +138,9 @@ func (c *Client) do(ctx context.Context, method, u string, content []byte, retry
 	if len(body) > maxBody {
 		return "", errors.New("Oracle API: the answer is too large")
 	}
+	if method == http.MethodDelete && resp.StatusCode == http.StatusNoContent {
+		return "", nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		e := &APIError{Status: resp.StatusCode}
 		var m struct{ Code, Message string }

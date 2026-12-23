@@ -4,11 +4,11 @@ A tiny control panel for the machines of an Oracle Cloud account: see them with 
 
 - **Asks first.** Every change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
 - **A cost limit** (`maxPerDay`): it doesn't start or create anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
-- **Doesn't stop the machine it runs on**, and can't delete anything.
+- **Never stops or deletes the machine it runs on.** Deleting another one needs its name typed and a choice about its disk.
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
 
-So far it creates Windows Server machines only. Planned: delete, the progress of a project and of setup tasks, automatic stop.
+So far it creates Windows Server machines only. Planned: the progress of a project and of setup tasks, automatic stop.
 
 ## Build
 
@@ -100,7 +100,11 @@ If it doesn't work:
 | Out of host capacity | Oracle has no room now: try later, or the other processor type |
 | The price or the cost limit can't be checked | Wait until the machine list can be read again |
 
-This program can't delete machines yet; use the Oracle console, and choose there whether the disk (boot volume) goes too.
+## Delete a machine
+
+Choose **Delete…** beside a running or stopped machine, choose what happens to its disk, and type its name. The next page asks once more; only then it is deleted, for good.
+
+A disk that you keep goes on costing money, but the monitor doesn't show or count it: find it in the Oracle console under boot volumes. Other volumes attached to the machine are always kept. This has been tried with a simulated account only.
 
 ## Remote Desktop
 

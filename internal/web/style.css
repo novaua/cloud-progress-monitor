@@ -44,3 +44,4 @@ pre { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-ra
   .machines td { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 0 12px; padding: 4px 8px; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .machines td::before { content: attr(data-label); color: var(--dim); } .machines td > * { grid-column: 2; }
 }
+fieldset { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; } .fields input[type=radio] { width: auto; }
