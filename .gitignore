@@ -1,0 +1,6 @@
+/cloudmon
+/dist/
+/config.json
+*.pem
+/password
+/state.json

@@ -1,0 +1,229 @@
+// cloudmon shows the instances of an Oracle Cloud account on a local web
+// page. It only reads.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/novaua/cloud-progress-monitor/internal/monitor"
+	"github.com/novaua/cloud-progress-monitor/internal/oci"
+	"github.com/novaua/cloud-progress-monitor/internal/web"
+)
+
+const usage = `cloudmon shows the instances of an Oracle Cloud account on a local web page.
+
+Usage:
+  cloudmon serve [-config <file>]         run until Ctrl+C or SIGTERM
+  cloudmon set-password [-config <file>]  set the page's password (asked for, or one line on stdin)
+
+The config file defaults to /etc/cloudmon/config.json.
+`
+
+type config struct {
+	Listen       string          `json:"listen"`
+	OCIConfig    string          `json:"ociConfig"`
+	OCIProfile   string          `json:"ociProfile"`
+	Compartments []string        `json:"compartments"`
+	PollSeconds  int             `json:"pollSeconds"`
+	StateFile    string          `json:"stateFile"`
+	PasswordFile string          `json:"passwordFile"`
+	Prices       *monitor.Prices `json:"prices"`
+}
+
+func loadConfig(file string) (*config, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	prices := monitor.DefaultPrices()
+	c := &config{Listen: "127.0.0.1:8780", PollSeconds: 60, Prices: &prices}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(c); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return nil, fmt.Errorf("%s: text after the settings", file)
+	}
+	if c.Prices == nil {
+		c.Prices = &prices
+	}
+	a, err := netip.ParseAddrPort(c.Listen)
+	if err != nil || !a.Addr().IsLoopback() {
+		return nil, fmt.Errorf("%s: listen must be a loopback address with a port, such as 127.0.0.1:8780", file)
+	}
+	if c.PollSeconds < 15 || c.PollSeconds > 3600 {
+		return nil, fmt.Errorf("%s: pollSeconds must be from 15 to 3600", file)
+	}
+	for _, p := range []struct {
+		name  string
+		value *string
+	}{{"ociConfig", &c.OCIConfig}, {"stateFile", &c.StateFile}, {"passwordFile", &c.PasswordFile}} {
+		if *p.value == "" {
+			return nil, fmt.Errorf("%s: %s is missing", file, p.name)
+		}
+		if !filepath.IsAbs(*p.value) { // relative to the config file
+			*p.value = filepath.Join(filepath.Dir(file), *p.value)
+		}
+	}
+	return c, nil
+}
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "cloudmon:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		fmt.Print(usage)
+		return errors.New("no command")
+	}
+	fs := flag.NewFlagSet(args[0], flag.ExitOnError)
+	file := fs.String("config", "/etc/cloudmon/config.json", "the config file")
+	var do func(*config) error
+	switch args[0] {
+	case "serve":
+		do = serve
+	case "set-password":
+		do = setPassword
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+		return nil
+	default:
+		return fmt.Errorf("unknown command %q; try cloudmon help", args[0])
+	}
+	fs.Parse(args[1:])
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected %q", fs.Arg(0))
+	}
+	c, err := loadConfig(*file)
+	if err != nil {
+		return err
+	}
+	return do(c)
+}
+
+func serve(c *config) error {
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	hash, err := os.ReadFile(c.PasswordFile)
+	if err != nil {
+		return fmt.Errorf("%w (run cloudmon set-password first)", err)
+	}
+	oc, err := oci.LoadConfig(c.OCIConfig, c.OCIProfile)
+	if err != nil {
+		return err
+	}
+	if len(c.Compartments) == 0 {
+		c.Compartments = []string{oc.Tenancy}
+	}
+	m, err := monitor.New(oci.NewClient(oc), c.Compartments, *c.Prices, c.StateFile, log)
+	if err != nil {
+		return err
+	}
+	every := time.Duration(c.PollSeconds) * time.Second
+	h, err := web.New(string(hash), m.Snapshot, 3*every, log)
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", c.Listen)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	polled := make(chan struct{})
+	go func() { defer close(polled); m.Run(ctx, every) }()
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	log.Info("running", "url", "http://"+ln.Addr().String()+"/")
+	select {
+	case err = <-served:
+		stop()
+	case <-ctx.Done():
+		end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err = srv.Shutdown(end)
+	}
+	<-polled
+	log.Info("stopped")
+	return err
+}
+
+func setPassword(c *config) error {
+	in := bufio.NewReader(os.Stdin)
+	fi, err := os.Stdin.Stat()
+	if err != nil {
+		return err
+	}
+	ask := func(prompt string) (string, error) {
+		fmt.Fprint(os.Stderr, prompt)
+		s, err := in.ReadString('\n')
+		fmt.Fprintln(os.Stderr)
+		if err != nil && (err != io.EOF || s == "") {
+			return "", err
+		}
+		return strings.TrimRight(s, "\r\n"), nil
+	}
+	var password string
+	if fi.Mode()&os.ModeCharDevice == 0 {
+		if password, err = ask(""); err != nil {
+			return err
+		}
+	} else {
+		if err := stty("-echo"); err != nil {
+			return fmt.Errorf("the terminal can't hide the password: %w", err)
+		}
+		defer stty("echo")
+		sig := make(chan os.Signal, 1)
+		signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+		go func() { <-sig; stty("echo"); os.Exit(1) }()
+		if password, err = ask(fmt.Sprintf("New password (at least %d characters): ", web.MinPassword)); err != nil {
+			return err
+		}
+		again, err := ask("Again: ")
+		if err != nil {
+			return err
+		}
+		if again != password {
+			return errors.New("the passwords differ; nothing was changed")
+		}
+	}
+	hash, err := web.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(c.PasswordFile, []byte(hash+"\n"), 0o600); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "The password is set. Restart cloudmon if it runs.")
+	return nil
+}
+
+func stty(arg string) error {
+	cmd := exec.Command("stty", arg)
+	cmd.Stdin = os.Stdin
+	return cmd.Run()
+}

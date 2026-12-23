@@ -1,0 +1,9 @@
+{
+  "listen": "127.0.0.1:8780",
+  "ociConfig": "/etc/cloudmon/oci/config",
+  "ociProfile": "DEFAULT",
+  "compartments": [],
+  "pollSeconds": 60,
+  "stateFile": "/var/lib/cloudmon/state.json",
+  "passwordFile": "/etc/cloudmon/password"
+}

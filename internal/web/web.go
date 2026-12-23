@@ -1,0 +1,185 @@
+// Package web is the page. It is meant for a loopback address, reached
+// through an SSH tunnel.
+package web
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"time"
+
+	"github.com/novaua/cloud-progress-monitor/internal/monitor"
+)
+
+//go:embed page.html login.html style.css
+var files embed.FS
+
+const cookie = "cloudmon"
+
+type server struct {
+	auth  *auth
+	snap  func() monitor.Snapshot
+	stale time.Duration
+	log   *slog.Logger
+	now   func() time.Time
+	tmpl  *template.Template
+	css   []byte
+}
+
+// New makes the handler. Data older than stale is shown as old.
+func New(passwordHash string, snap func() monitor.Snapshot, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+	s, err := newServer(passwordHash, snap, stale, log)
+	if err != nil {
+		return nil, err
+	}
+	return s.handler(), nil
+}
+
+func newServer(passwordHash string, snap func() monitor.Snapshot, stale time.Duration, log *slog.Logger) (*server, error) {
+	h, err := parseHash(passwordHash)
+	if err != nil {
+		return nil, err
+	}
+	s := &server{snap: snap, stale: stale, log: log, now: time.Now}
+	s.auth = &auth{hash: h, now: func() time.Time { return s.now() }, sessions: map[[32]byte]time.Time{}}
+	s.tmpl, err = template.New("").Funcs(template.FuncMap{
+		"usd":  func(f float64) string { return fmt.Sprintf("$%.2f", f) },
+		"num":  func(f float64) string { return fmt.Sprintf("%g", f) },
+		"utc":  func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"ago":  func(t time.Time) string { return span(s.now().Sub(t)) },
+		"span": span,
+	}).ParseFS(files, "*.html")
+	if err != nil {
+		return nil, err
+	}
+	s.css, err = files.ReadFile("style.css")
+	return s, err
+}
+
+func (s *server) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /style.css", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(s.css)
+	})
+	mux.HandleFunc("GET /{$}", s.page)
+	mux.HandleFunc("POST /login", s.login)
+	mux.HandleFunc("POST /logout", s.logout)
+	return secure(http.NewCrossOriginProtection().Handler(mux))
+}
+
+// secure refuses host names other than this computer's own (DNS rebinding)
+// and sets the headers.
+func secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		if !loopback(r.Host) {
+			http.Error(w, "open this page as http://127.0.0.1:<port>", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func loopback(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if host == "localhost" {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	return err == nil && a.IsLoopback()
+}
+
+func (s *server) loggedIn(r *http.Request) bool {
+	c, err := r.Cookie(cookie)
+	return err == nil && s.auth.valid(c.Value)
+}
+
+type pageData struct {
+	monitor.Snapshot
+	Old    bool
+	PerDay float64
+	Exact  bool // every machine's price is known
+}
+
+func (s *server) page(w http.ResponseWriter, r *http.Request) {
+	if !s.loggedIn(r) {
+		s.render(w, http.StatusOK, "login.html", "")
+		return
+	}
+	d := pageData{Snapshot: s.snap(), Exact: true}
+	d.Old = !d.Updated.IsZero() && s.now().Sub(d.Updated) > s.stale
+	for _, m := range d.Machines {
+		if m.State == "TERMINATED" {
+			continue
+		}
+		if m.PriceKnown {
+			d.PerDay += m.PerDay
+		} else {
+			d.Exact = false
+		}
+	}
+	w.Header().Set("Refresh", "30")
+	s.render(w, http.StatusOK, "page.html", d)
+}
+
+func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	token, err := s.auth.login(r.PostFormValue("password"))
+	if err != nil {
+		s.log.Warn("login refused", "err", err)
+		status := http.StatusUnauthorized
+		if err == errLocked {
+			status = http.StatusTooManyRequests
+		}
+		s.render(w, status, "login.html", err.Error())
+		return
+	}
+	s.log.Info("login")
+	http.SetCookie(w, &http.Cookie{Name: cookie, Value: token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTime.Seconds())})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(cookie); err == nil {
+		s.auth.logout(c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *server) render(w http.ResponseWriter, status int, name string, data any) {
+	var b bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&b, name, data); err != nil {
+		s.log.Error("page", "err", err)
+		http.Error(w, "the page can't be shown; see the log", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(b.Bytes())
+}
+
+func span(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%d s", int(max(0, d).Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
+	}
+	return fmt.Sprintf("%d days %d h", int(d.Hours())/24, int(d.Hours())%24)
+}

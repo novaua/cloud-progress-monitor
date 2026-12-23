@@ -1,0 +1,34 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestLoadConfig(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "config.json")
+	load := func(s string) (*config, error) {
+		if err := os.WriteFile(file, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return loadConfig(file)
+	}
+	const paths = `"ociConfig":"/x/oci","stateFile":"state.json","passwordFile":"password"`
+	c, err := load(`{` + paths + `}`)
+	if err != nil || c.Listen != "127.0.0.1:8780" || c.PollSeconds != 60 || c.OCIConfig != "/x/oci" ||
+		c.StateFile != filepath.Join(filepath.Dir(file), "state.json") || c.Prices.WindowsOCPU == 0 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	// A price of one's own keeps the others.
+	c, err = load(`{` + paths + `,"prices":{"shapes":{"X":{"ocpu":1}}}}`)
+	if err != nil || c.Prices.Shapes["X"].OCPU != 1 || c.Prices.Shapes["VM.Standard.E5.Flex"].OCPU == 0 || c.Prices.WindowsOCPU == 0 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, bad := range []string{`{}`, `{` + paths + `,"listen":"0.0.0.0:8780"}`, `{` + paths + `,"listen":":8780"}`,
+		`{` + paths + `,"pollSeconds":1}`, `{` + paths + `,"typo":1}`, `{` + paths + `} x`} {
+		if _, err := load(bad); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+}

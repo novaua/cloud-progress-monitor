@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header>
+<h1>Cloud progress monitor</h1>
+<form method="post" action="/logout"><button class="quiet">Log out</button></form>
+</header>
+<main>
+{{if .Err}}<p class="note bad" role="alert">Oracle can't be read: {{.Err}}{{if not .Updated.IsZero}} The machines below are as of {{utc .Updated}}.{{end}}</p>
+{{else if .Old}}<p class="note bad" role="alert">This is old: the last update was {{ago .Updated}} ago.</p>{{end}}
+{{range .Warnings}}<p class="note">{{.}}</p>{{end}}
+{{if .Updated.IsZero}}{{if not .Err}}<p>Waiting for the first answer from Oracle.</p>{{end}}
+{{else}}
+<p class="sum"><strong>{{usd .PerDay}}</strong> per 24 h as it stands now{{if not .Exact}}, without machines of unknown price{{end}}. Updated {{ago .Updated}} ago.</p>
+{{if .Machines}}
+<div class="scroll"><table>
+<thead><tr><th>Machine</th><th>State</th><th>Size</th><th>Private IP</th><th>Running</th><th class="n">Per 24 h</th><th class="n">Cost so far</th></tr></thead>
+<tbody>
+{{range .Machines}}<tr>
+<td><strong>{{.Name}}</strong><small>{{or .OS "unknown system"}}</small></td>
+<td><span class="state {{if eq .State "RUNNING"}}on{{else if or (eq .State "STOPPED") (eq .State "TERMINATED")}}off{{else}}busy{{end}}">{{.State}}</span></td>
+<td>{{num .OCPUs}} OCPU, {{num .MemoryGB}} GB<small>{{.Shape}}{{if .DiskGB}}, {{num .DiskGB}} GB disk{{end}}</small></td>
+<td>{{or .IP "–"}}</td>
+<td>{{span .Running}}<small>{{if not .RunningSince.IsZero}}{{if .SinceExact}}since{{else}}since before{{end}} {{utc .RunningSince}}{{end}}</small></td>
+<td class="n">{{if .PriceKnown}}{{usd .PerDay}}{{else}}unknown{{end}}</td>
+<td class="n">{{if not .CostComplete}}at least {{end}}{{usd .Cost}}<small>since {{utc .FirstSeen}}</small></td>
+</tr>
+{{end}}</tbody>
+</table></div>
+{{else}}<p>There are no machines.</p>{{end}}
+<p class="foot">Hours and costs are counted since this monitor first saw a machine. They are estimates from list prices, without free allowances, tax or extra volumes; Oracle's bill is what counts.</p>
+{{end}}
+</main>
+</body>
+</html>
