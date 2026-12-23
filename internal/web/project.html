@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="project">
+<p><a href="/">Back to the machines</a></p>
+<h1>{{.Name}}</h1>
+{{if .Err}}<p class="note bad" role="alert">{{.Err}}{{if not .Read.IsZero}} What follows is as of {{utc .Read}}.{{end}}</p>
+{{else if .Old}}<p class="note bad" role="alert">This is old: it was read {{ago .Read}} ago.</p>{{end}}
+{{range .Warnings}}<p class="note">{{.}}</p>{{end}}
+{{if not .Read.IsZero}}
+{{if .Total.All}}<p class="sum"><strong>{{.Total.Done}} of {{.Total.All}}</strong> tasks done. Read {{ago .Read}} ago.</p>
+<div class="scroll"><table class="counts">
+<thead><tr><th>Milestone</th><th></th><th class="n">Done</th><th class="n">In progress</th><th class="n">Waiting</th><th class="n">Open</th></tr></thead>
+<tbody>
+{{range .Milestones}}<tr><td>{{.Name}}</td><td><progress value="{{.Done}}" max="{{.All}}">{{.Done}} of {{.All}}</progress></td><td class="n">{{.Done}}</td><td class="n">{{.Active}}</td><td class="n">{{.Waiting}}</td><td class="n">{{.Open}}</td></tr>
+{{end}}</tbody>
+</table></div>
+{{else}}<p>It has no task files. Read {{ago .Read}} ago.</p>{{end}}
+{{with .Next}}<h2>Next</h2>
+<div class="text">{{.}}</div>{{end}}
+{{if .Tasks}}<details><summary>Tasks that aren't done ({{len .Tasks}})</summary>
+<ul class="log">{{range .Tasks}}<li><strong>{{.ID}}</strong> {{.Title}} <small>{{.Milestone}}, {{.Status}}{{with .Priority}}, {{.}} priority{{end}}</small></li>
+{{end}}</ul></details>{{end}}
+{{if .Branches}}<h2>Branches not merged</h2>
+<ul class="log">{{range .Branches}}<li><strong>{{.Name}}</strong><small>{{ago .Time}} ago: {{.Text}}</small></li>
+{{end}}</ul>{{end}}
+{{if .Commits}}<h2>Newest commits</h2>
+<ul class="log">{{range .Commits}}<li>{{.Text}} <small>{{.Name}}, {{ago .Time}} ago</small></li>
+{{end}}</ul>{{end}}
+{{end}}
+</main>
+</body>
+</html>

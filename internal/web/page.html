@@ -36,6 +36,11 @@
 {{end}}</ul>{{end}}
 <p class="foot">Hours and costs are counted since this monitor first saw a machine. They are estimates from list prices, without free allowances, tax or extra volumes; Oracle's bill is what counts.</p>
 {{end}}
+{{if .Projects}}<h2>Projects</h2>
+<ul class="projects">{{range .Projects}}<li><a href="/project?project={{key .Name}}">{{.Name}}</a>
+{{if not .Read.IsZero}}{{if .Total.All}}<progress value="{{.Total.Done}}" max="{{.Total.All}}"></progress> {{.Total.Done}} of {{.Total.All}} tasks done{{if .Total.Active}}, {{.Total.Active}} in progress{{end}}{{if .Total.Waiting}}, {{.Total.Waiting}} waiting{{end}}{{end}}{{with .Branches}}, {{len .}} branches not merged{{end}}{{end}}
+{{if .Err}}<small class="busy">{{if .Read.IsZero}}{{.Err}}{{else}}It can't be read now; this is as of {{utc .Read}}.{{end}}</small>{{else if .Old}}<small class="busy">This is old: read {{ago .Read}} ago.</small>{{end}}</li>
+{{end}}</ul>{{end}}
 </main>
 </body>
 </html>

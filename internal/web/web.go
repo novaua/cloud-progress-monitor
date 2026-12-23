@@ -15,6 +15,7 @@ import (
 
 	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
+	"github.com/novaua/cloud-progress-monitor/internal/projects"
 )
 
 //go:embed *.html style.css
@@ -32,25 +33,26 @@ type server struct {
 	tmpl  *template.Template
 	css   []byte
 
-	sshHost string // how the user's computer reaches this one; may be empty
+	projects func() []projects.Status
+	sshHost  string // how the user's computer reaches this one; may be empty
 }
 
 // New makes the handler. Data older than stale is shown as old. sshHost is
 // for the tunnel command, and may be empty.
-func New(passwordHash, sshHost string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
-	s, err := newServer(passwordHash, sshHost, snap, ctl, stale, log)
+func New(passwordHash, sshHost string, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+	s, err := newServer(passwordHash, sshHost, snap, watched, ctl, stale, log)
 	if err != nil {
 		return nil, err
 	}
 	return s.handler(), nil
 }
 
-func newServer(passwordHash, sshHost string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (*server, error) {
+func newServer(passwordHash, sshHost string, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (*server, error) {
 	h, err := parseHash(passwordHash)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{sshHost: sshHost, snap: snap, ctl: ctl, stale: stale, log: log, now: time.Now}
+	s := &server{sshHost: sshHost, projects: watched, snap: snap, ctl: ctl, stale: stale, log: log, now: time.Now}
 	s.auth = &auth{hash: h, now: func() time.Time { return s.now() }, sessions: map[[32]byte]time.Time{}}
 	s.tmpl, err = template.New("").Funcs(template.FuncMap{
 		"usd":  func(f float64) string { return fmt.Sprintf("$%.2f", f) },
@@ -80,6 +82,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /create", s.need(s.createCheck))
 	mux.HandleFunc("GET /delete", s.need(s.deleteForm))
 	mux.HandleFunc("POST /delete", s.need(s.deleteCheck))
+	mux.HandleFunc("GET /project", s.need(s.project))
 	mux.HandleFunc("GET /desktop", s.need(s.desktop))
 	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))
 	mux.HandleFunc("POST /confirm", s.need(s.confirm))
@@ -128,6 +131,8 @@ type pageData struct {
 	Exact  bool // every machine's price is known
 	Max    float64
 	Recent []control.Entry
+
+	Projects []projectData
 }
 
 func (s *server) page(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +140,7 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusOK, "login.html", "")
 		return
 	}
-	d := pageData{Snapshot: s.snap(), Exact: true, Max: s.ctl.MaxPerDay(), Recent: s.ctl.Recent(8)}
+	d := pageData{Snapshot: s.snap(), Exact: true, Max: s.ctl.MaxPerDay(), Recent: s.ctl.Recent(8), Projects: s.projectList()}
 	d.Old = !d.Updated.IsZero() && s.now().Sub(d.Updated) > s.stale
 	for _, m := range d.Machines {
 		if m.State == "TERMINATED" {

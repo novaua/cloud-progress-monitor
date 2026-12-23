@@ -16,6 +16,7 @@ import (
 	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
 	"github.com/novaua/cloud-progress-monitor/internal/oci/ocitest"
+	"github.com/novaua/cloud-progress-monitor/internal/projects"
 )
 
 const password = "correct horse battery"
@@ -31,6 +32,8 @@ type rig struct {
 	logs   bytes.Buffer
 	cookie *http.Cookie
 	dir    string // state and action log
+
+	projects []projects.Status
 }
 
 func newRig(t *testing.T) *rig {
@@ -45,7 +48,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	ctl := control.New(r.sim.Client, r.mon, "root", 20, control.Self("none"), filepath.Join(r.dir, "actions.jsonl"), logs)
-	s, err := newServer(h, "me@bridge.example", func() monitor.Snapshot { return r.snap }, ctl, 3*time.Minute, logs)
+	s, err := newServer(h, "me@bridge.example", func() monitor.Snapshot { return r.snap }, func() []projects.Status { return r.projects }, ctl, 3*time.Minute, logs)
 	if err != nil {
 		t.Fatal(err)
 	}

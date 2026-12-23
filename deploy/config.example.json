@@ -7,5 +7,7 @@
   "stateFile": "/var/lib/cloudmon/state.json",
   "passwordFile": "/etc/cloudmon/password",
   "actionLog": "/var/lib/cloudmon/actions.jsonl",
-  "maxPerDay": 20
+  "maxPerDay": 20,
+  "projectsDir": "/var/lib/cloudmon/projects",
+  "projects": []
 }

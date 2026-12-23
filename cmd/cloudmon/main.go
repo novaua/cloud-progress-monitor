@@ -27,6 +27,7 @@ import (
 	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
 	"github.com/novaua/cloud-progress-monitor/internal/oci"
+	"github.com/novaua/cloud-progress-monitor/internal/projects"
 	"github.com/novaua/cloud-progress-monitor/internal/web"
 )
 
@@ -35,6 +36,7 @@ on a local web page.
 
 Usage:
   cloudmon serve [-config <file>]         run until Ctrl+C or SIGTERM
+  cloudmon fetch [-config <file>]         read the projects from their Git repositories once
   cloudmon set-password [-config <file>]  set the page's password (asked for, or one line on stdin)
 
 The config file defaults to /etc/cloudmon/config.json.
@@ -53,6 +55,9 @@ type config struct {
 	ThisInstance string          `json:"thisInstance"`
 	SSHHost      string          `json:"sshHost"`
 	Prices       *monitor.Prices `json:"prices"`
+
+	Projects    []projects.Project `json:"projects"`
+	ProjectsDir string             `json:"projectsDir"` // clones and reports
 }
 
 // The page shows it inside a command to copy.
@@ -100,6 +105,14 @@ func loadConfig(file string) (*config, error) {
 			*p.value = filepath.Join(filepath.Dir(file), *p.value)
 		}
 	}
+	if c.ProjectsDir == "" {
+		c.ProjectsDir = filepath.Join(filepath.Dir(c.StateFile), "projects")
+	} else if !filepath.IsAbs(c.ProjectsDir) {
+		c.ProjectsDir = filepath.Join(filepath.Dir(file), c.ProjectsDir)
+	}
+	if err := projects.Check(c.Projects, filepath.Dir(file)); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
 	return c, nil
 }
 
@@ -121,6 +134,8 @@ func run(args []string) error {
 	switch args[0] {
 	case "serve":
 		do = serve
+	case "fetch":
+		do = fetch
 	case "set-password":
 		do = setPassword
 	case "help", "-h", "--help":
@@ -161,7 +176,8 @@ func serve(c *config) error {
 	m.Probe = monitor.ProbeDesktop
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
-	h, err := web.New(string(hash), c.SSHHost, m.Snapshot, ctl, 3*every, log)
+	watched := func() []projects.Status { return projects.Read(c.ProjectsDir, c.Projects) }
+	h, err := web.New(string(hash), c.SSHHost, m.Snapshot, watched, ctl, 3*every, log)
 	if err != nil {
 		return err
 	}
@@ -190,6 +206,12 @@ func serve(c *config) error {
 	<-polled
 	log.Info("stopped")
 	return err
+}
+
+func fetch(c *config) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return projects.Fetch(ctx, c.ProjectsDir, c.Projects)
 }
 
 func setPassword(c *config) error {

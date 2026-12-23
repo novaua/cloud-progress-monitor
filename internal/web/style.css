@@ -45,3 +45,5 @@ pre { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-ra
   .machines td::before { content: attr(data-label); color: var(--dim); } .machines td > * { grid-column: 2; }
 }
 fieldset { margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; } .fields input[type=radio] { width: auto; }
+.projects { list-style: none; margin: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); } .projects li { padding: 10px 0; } .projects li + li { border-top: 1px solid var(--line); } .projects a { font-weight: 600; margin-right: 8px; }
+.project { max-width: 800px; } .text { padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); white-space: pre-wrap; overflow-wrap: anywhere; } .counts th, .counts td { padding: 6px 8px; } progress { width: 120px; accent-color: var(--accent); vertical-align: middle; } details { margin-top: 16px; } summary { cursor: pointer; } .project .log li { padding: 4px 0; overflow-wrap: anywhere; }

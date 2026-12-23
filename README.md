@@ -8,7 +8,7 @@ A tiny control panel for the machines of an Oracle Cloud account: see them with 
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
 
-So far it creates Windows Server machines only. Planned: the progress of a project and of setup tasks, automatic stop.
+So far it creates Windows Server machines only. Planned: the progress of setup tasks, automatic stop.
 
 ## Build
 
@@ -114,6 +114,57 @@ At every poll, the monitor tries that port on the running Windows machines' priv
 
 "Show the initial password" asks Oracle for the password the machine was made with. It is shown once per click and never saved or logged; the log says only that it was shown. Windows wants a new one at the first login, and Oracle doesn't know that one. This hasn't been tried with a real machine yet.
 
+## Watch projects
+
+The page can also show how far any number of projects are: tasks done per milestone, what is next, branches that aren't merged, and the newest commits. It reads their Git repositories and never changes them.
+
+A timer runs `cloudmon fetch` every 5 minutes. It keeps a clone of each project and writes a report; the page reads only the report. To add a project:
+
+1. Install `git`, and once, the timer:
+
+   ```bash
+   sudo install -m 644 deploy/cloudmon-fetch.service deploy/cloudmon-fetch.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now cloudmon-fetch.timer
+   ```
+
+2. For a private repository, make a key that can only read this one, and add its `.pub` file at the Git host (at GitHub: the repository's Settings, "Deploy keys", without write access). The host's own key goes into `known_hosts` beside it; compare its fingerprint with the one the host publishes:
+
+   ```bash
+   sudo -u cloudmon mkdir -p -m 700 /etc/cloudmon/projects
+   sudo -u cloudmon ssh-keygen -t ed25519 -N '' -C cloudmon -f /etc/cloudmon/projects/my-app
+   ssh-keyscan -t ed25519 github.com | sudo -u cloudmon tee -a /etc/cloudmon/projects/known_hosts | ssh-keygen -lf -
+   ```
+
+3. Add it to `config.json`, then restart `cloudmon`:
+
+   ```json
+   "projects": [
+     { "name": "My app", "url": "git@github.com:me/my-app.git", "key": "projects/my-app" }
+   ]
+   ```
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | as the page shows it |
+| `url` | `https://`, `ssh://` or `git@host:` address, or the path of a local repository |
+| `key` | SSH key file; not needed for a public `https://` address |
+| `branch` | `main` by default |
+| `tasks` | folder with one Markdown file per task, also in folders inside it; `.task` by default |
+| `progress` | file whose text under a "Next" heading is shown; `PROGRESS.md` by default |
+
+A task file starts like this. Epics (`type: epic`) and `dropped` tasks aren't counted. A project without task files still shows its commits and branches.
+
+```yaml
+---
+id: T021
+title: What it is about
+milestone: v0.1
+status: open       # open, in-progress, blocked, needs-discussion, done or dropped
+priority: high     # optional
+---
+```
+
 ## Settings
 
 `config.json`; relative paths start at its folder.
@@ -130,6 +181,7 @@ At every poll, the monitor tries that port on the running Windows machines' priv
 | `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
 | `sshHost` | how your computer reaches this server, such as `user@server`, for the tunnel command; optional |
+| `projects`, `projectsDir` | see [Watch projects](#watch-projects); the folder is for clones and reports, `projects` beside `stateFile` by default |
 | `prices` | replaces the built-in prices, see `internal/monitor/prices.go` |
 
 Costs are estimates from Oracle's list prices of 2026-12-10, counted since the monitor first saw a machine, without free allowances, tax or extra volumes.
