@@ -26,12 +26,15 @@ On a machine with 1 GB of RAM, use `GOFLAGS=-p=1`. The first build takes some mi
 1. In Oracle Cloud, make a user of its own for the monitor, in a group that may manage machines and nothing else, and give it an API key:
 
    ```text
-   Allow group <group> to manage instance-family in compartment <compartment>
-   Allow group <group> to use virtual-network-family in compartment <compartment>
-   Allow group <group> to manage volume-family in compartment <compartment>
+   Allow group <group> to manage instance-family in tenancy where target.compartment.id = '<compartment OCID>'
+   Allow group <group> to manage volume-family in tenancy where target.compartment.id = '<compartment OCID>'
+   Allow group <group> to use subnets in tenancy where target.compartment.id = '<compartment OCID>'
+   Allow group <group> to use vnics in tenancy where target.compartment.id = '<compartment OCID>'
+   Allow group <group> to inspect vnic-attachments in tenancy where target.compartment.id = '<compartment OCID>'
+   Allow group <group> to inspect compartments in tenancy
    ```
 
-   These rules haven't been tried with such a user yet.
+   Reading works with these; creating a machine hasn't been tried with them yet. A new key and policy take a minute or two: until then the page shows 401, 404 or machines without a name.
 
 2. Install:
 
@@ -47,7 +50,7 @@ On a machine with 1 GB of RAM, use `GOFLAGS=-p=1`. The first build takes some mi
 4. Set the page's password and start:
 
    ```bash
-   sudo -u cloudmon cloudmon set-password
+   sudo -u cloudmon cloudmon set-password     # later: also restart the service
    sudo systemctl daemon-reload
    sudo systemctl enable --now cloudmon
    ```
