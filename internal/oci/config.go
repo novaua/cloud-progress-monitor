@@ -1,5 +1,5 @@
-// Package oci is a minimal, read-only client for the Oracle Cloud
-// Infrastructure REST API. It can only send GET requests.
+// Package oci is a minimal client for the Oracle Cloud Infrastructure REST
+// API: it reads, and it creates, starts and stops instances.
 package oci
 
 import (

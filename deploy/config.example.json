@@ -5,5 +5,7 @@
   "compartments": [],
   "pollSeconds": 60,
   "stateFile": "/var/lib/cloudmon/state.json",
-  "passwordFile": "/etc/cloudmon/password"
+  "passwordFile": "/etc/cloudmon/password",
+  "actionLog": "/var/lib/cloudmon/actions.jsonl",
+  "maxPerDay": 20
 }

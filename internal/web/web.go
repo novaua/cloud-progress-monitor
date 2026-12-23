@@ -1,4 +1,4 @@
-// Package web is the page. It is meant for a loopback address, reached
+// Package web is the pages. They are meant for a loopback address, reached
 // through an SSH tunnel.
 package web
 
@@ -13,10 +13,11 @@ import (
 	"net/netip"
 	"time"
 
+	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
 )
 
-//go:embed page.html login.html style.css
+//go:embed *.html style.css
 var files embed.FS
 
 const cookie = "cloudmon"
@@ -24,6 +25,7 @@ const cookie = "cloudmon"
 type server struct {
 	auth  *auth
 	snap  func() monitor.Snapshot
+	ctl   *control.Control
 	stale time.Duration
 	log   *slog.Logger
 	now   func() time.Time
@@ -32,20 +34,20 @@ type server struct {
 }
 
 // New makes the handler. Data older than stale is shown as old.
-func New(passwordHash string, snap func() monitor.Snapshot, stale time.Duration, log *slog.Logger) (http.Handler, error) {
-	s, err := newServer(passwordHash, snap, stale, log)
+func New(passwordHash string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+	s, err := newServer(passwordHash, snap, ctl, stale, log)
 	if err != nil {
 		return nil, err
 	}
 	return s.handler(), nil
 }
 
-func newServer(passwordHash string, snap func() monitor.Snapshot, stale time.Duration, log *slog.Logger) (*server, error) {
+func newServer(passwordHash string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (*server, error) {
 	h, err := parseHash(passwordHash)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{snap: snap, stale: stale, log: log, now: time.Now}
+	s := &server{snap: snap, ctl: ctl, stale: stale, log: log, now: time.Now}
 	s.auth = &auth{hash: h, now: func() time.Time { return s.now() }, sessions: map[[32]byte]time.Time{}}
 	s.tmpl, err = template.New("").Funcs(template.FuncMap{
 		"usd":  func(f float64) string { return fmt.Sprintf("$%.2f", f) },
@@ -53,6 +55,7 @@ func newServer(passwordHash string, snap func() monitor.Snapshot, stale time.Dur
 		"utc":  func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 		"ago":  func(t time.Time) string { return span(s.now().Sub(t)) },
 		"span": span,
+		"key":  control.Key,
 	}).ParseFS(files, "*.html")
 	if err != nil {
 		return nil, err
@@ -70,6 +73,10 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.page)
 	mux.HandleFunc("POST /login", s.login)
 	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /create", s.need(s.createForm))
+	mux.HandleFunc("POST /create", s.need(s.createCheck))
+	mux.HandleFunc("POST /confirm", s.need(s.confirm))
+	mux.HandleFunc("POST /run", s.need(s.run))
 	return secure(http.NewCrossOriginProtection().Handler(mux))
 }
 
@@ -112,6 +119,8 @@ type pageData struct {
 	Old    bool
 	PerDay float64
 	Exact  bool // every machine's price is known
+	Max    float64
+	Recent []control.Entry
 }
 
 func (s *server) page(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +128,7 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 		s.render(w, http.StatusOK, "login.html", "")
 		return
 	}
-	d := pageData{Snapshot: s.snap(), Exact: true}
+	d := pageData{Snapshot: s.snap(), Exact: true, Max: s.ctl.MaxPerDay(), Recent: s.ctl.Recent(8)}
 	d.Old = !d.Updated.IsZero() && s.now().Sub(d.Updated) > s.stale
 	for _, m := range d.Machines {
 		if m.State == "TERMINATED" {

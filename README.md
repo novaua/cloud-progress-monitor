@@ -1,12 +1,14 @@
 # Cloud progress monitor
 
-A tiny web page that shows the machines of an Oracle Cloud account: state, size, private address, hours running and estimated cost. One Go binary without dependencies, made to run on the smallest instance.
+A tiny control panel for the machines of an Oracle Cloud account: see them with their state, hours and estimated cost, start and stop them, and create new ones with the price shown first. One Go binary without dependencies, made to run on the smallest instance.
 
-- **Read only.** Its Oracle client can only send GET requests.
+- **Asks first.** Every change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
+- **A cost limit** (`maxPerDay`): it doesn't start or create anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
+- **Doesn't stop the machine it runs on**, and can't delete anything.
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
 
-Planned: the progress of setup tasks on each machine, and Remote Desktop details.
+So far it creates Windows Server machines only. Planned: delete, Remote Desktop details, the progress of a project and of setup tasks, automatic stop.
 
 ## Build
 
@@ -21,13 +23,15 @@ On a machine with 1 GB of RAM, use `GOFLAGS=-p=1`. The first build takes some mi
 
 ## Set up
 
-1. In Oracle Cloud, make a user of its own for the monitor, in a group that may only read, and give it an API key:
+1. In Oracle Cloud, make a user of its own for the monitor, in a group that may manage machines and nothing else, and give it an API key:
 
    ```text
-   Allow group <group> to read instance-family in compartment <compartment>
-   Allow group <group> to read virtual-network-family in compartment <compartment>
-   Allow group <group> to read volume-family in compartment <compartment>
+   Allow group <group> to manage instance-family in compartment <compartment>
+   Allow group <group> to use virtual-network-family in compartment <compartment>
+   Allow group <group> to manage volume-family in compartment <compartment>
    ```
+
+   These rules haven't been tried with such a user yet.
 
 2. Install:
 
@@ -66,10 +70,13 @@ Then open <http://127.0.0.1:8780>.
 | --- | --- |
 | `listen` | loopback address and port |
 | `ociConfig`, `ociProfile` | OCI CLI configuration file and profile |
-| `compartments` | compartment OCIDs; empty means the root compartment. Compartments inside them aren't searched |
+| `compartments` | compartment OCIDs; empty means the root compartment. New machines go into the first one. Compartments inside them aren't searched |
 | `pollSeconds` | 15 to 3600 |
 | `stateFile` | hours and costs so far |
 | `passwordFile` | the password's hash |
+| `actionLog` | every change and its result, one JSON object a line |
+| `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
+| `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
 | `prices` | replaces the built-in prices, see `internal/monitor/prices.go` |
 
 Costs are estimates from Oracle's list prices of 2026-12-10, counted since the monitor first saw a machine, without free allowances, tax or extra volumes.

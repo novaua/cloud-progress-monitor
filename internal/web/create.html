@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="narrow">
+<p><a href="/">Back to the machines</a></p>
+<h1>New machine</h1>
+<p>Start from: <a href="/create?preset=dev">development PC</a>, <a href="/create?preset=agent">small agent PC</a></p>
+{{range .Errors}}<p class="note bad" role="alert">{{.}}</p>{{end}}
+{{with .Op}}<section class="card">
+<h2>{{.Name}}: {{usd .Create.Running}} per 24 h</h2>
+<dl>
+<dt>Running 8 h a day</dt><dd>{{usd .Create.EightHours}} per 24 h</dd>
+<dt>Stopped</dt><dd>{{usd .Create.Stopped}} per 24 h (the disk)</dd>
+<dt>Always on, 30 days</dt><dd>{{usd .Create.PerMonth}}</dd>
+<dt>All machines</dt><dd>{{usd .Before}} now, {{usd .After}} after it, limit {{usd $.Max}}</dd>
+<dt>Image</dt><dd>{{.Create.Image}}</dd>
+<dt>Size</dt><dd>{{.Create.OCPUs}} OCPU, {{.Create.MemoryGB}} GB, {{.Create.DiskGB}} GB disk, {{.Create.Shape}}</dd>
+<dt>Network</dt><dd>{{.Create.Subnet}}, {{if .Create.PublicIP}}with a public address{{else}}no public address{{end}}</dd>
+</dl>
+<form method="post" action="/run"><input type="hidden" name="op" value="{{.Token}}"><button class="go">Create {{.Name}}</button></form>
+</section>
+<h2>Change it</h2>{{end}}
+<form method="post" action="/create" class="fields">
+<label>Name <input name="name" value="{{.Form.Name}}" maxlength="15" required></label>
+<label>System <select name="system">{{range .Systems}}<option{{if eq .Label $.Form.System}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Processor type <select name="shape">{{range .Shapes}}<option value="{{.Name}}"{{if eq .Name $.Form.Shape}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<div class="row">
+<label>OCPUs (2 threads each) <input name="ocpus" type="number" min="1" value="{{.Form.OCPUs}}" required></label>
+<label>Memory, GB <input name="memory" type="number" min="1" value="{{.Form.MemoryGB}}" required></label>
+<label>Disk, GB <input name="disk" type="number" min="50" value="{{.Form.DiskGB}}" required></label>
+</div>
+<label>Network <select name="subnet">{{range .Choices.Subnets}}<option value="{{.Key}}"{{if eq .Key $.Form.Subnet}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Availability domain <select name="domain">{{range .Choices.Domains}}<option{{if eq . $.Form.Domain}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label class="check"><input type="checkbox" name="public"{{if .Form.PublicIP}} checked{{end}}> Public address</label>
+<small>Without one, the machine reaches the internet only when its network has a NAT gateway. With one, your network's firewall rules decide who can connect to it.</small>
+<button>{{if .Op}}Check again{{else}}Check the price{{end}}</button>
+</form>
+</main>
+</body>
+</html>

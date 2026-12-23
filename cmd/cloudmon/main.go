@@ -1,5 +1,5 @@
-// cloudmon shows the instances of an Oracle Cloud account on a local web
-// page. It only reads.
+// cloudmon is a small control panel for the machines of an Oracle Cloud
+// account, on a local web page.
 package main
 
 import (
@@ -23,12 +23,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
 	"github.com/novaua/cloud-progress-monitor/internal/oci"
 	"github.com/novaua/cloud-progress-monitor/internal/web"
 )
 
-const usage = `cloudmon shows the instances of an Oracle Cloud account on a local web page.
+const usage = `cloudmon shows, creates, starts and stops the machines of an Oracle Cloud account
+on a local web page.
 
 Usage:
   cloudmon serve [-config <file>]         run until Ctrl+C or SIGTERM
@@ -45,6 +47,9 @@ type config struct {
 	PollSeconds  int             `json:"pollSeconds"`
 	StateFile    string          `json:"stateFile"`
 	PasswordFile string          `json:"passwordFile"`
+	ActionLog    string          `json:"actionLog"`
+	MaxPerDay    float64         `json:"maxPerDay"`
+	ThisInstance string          `json:"thisInstance"`
 	Prices       *monitor.Prices `json:"prices"`
 }
 
@@ -54,7 +59,7 @@ func loadConfig(file string) (*config, error) {
 		return nil, err
 	}
 	prices := monitor.DefaultPrices()
-	c := &config{Listen: "127.0.0.1:8780", PollSeconds: 60, Prices: &prices}
+	c := &config{Listen: "127.0.0.1:8780", PollSeconds: 60, ActionLog: "actions.jsonl", MaxPerDay: 20, Prices: &prices}
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(c); err != nil {
@@ -73,10 +78,13 @@ func loadConfig(file string) (*config, error) {
 	if c.PollSeconds < 15 || c.PollSeconds > 3600 {
 		return nil, fmt.Errorf("%s: pollSeconds must be from 15 to 3600", file)
 	}
+	if c.MaxPerDay < 0 {
+		return nil, fmt.Errorf("%s: maxPerDay must not be negative", file)
+	}
 	for _, p := range []struct {
 		name  string
 		value *string
-	}{{"ociConfig", &c.OCIConfig}, {"stateFile", &c.StateFile}, {"passwordFile", &c.PasswordFile}} {
+	}{{"ociConfig", &c.OCIConfig}, {"stateFile", &c.StateFile}, {"passwordFile", &c.PasswordFile}, {"actionLog", &c.ActionLog}} {
 		if *p.value == "" {
 			return nil, fmt.Errorf("%s: %s is missing", file, p.name)
 		}
@@ -137,12 +145,14 @@ func serve(c *config) error {
 	if len(c.Compartments) == 0 {
 		c.Compartments = []string{oc.Tenancy}
 	}
-	m, err := monitor.New(oci.NewClient(oc), c.Compartments, *c.Prices, c.StateFile, log)
+	client := oci.NewClient(oc)
+	m, err := monitor.New(client, c.Compartments, *c.Prices, c.StateFile, log)
 	if err != nil {
 		return err
 	}
 	every := time.Duration(c.PollSeconds) * time.Second
-	h, err := web.New(string(hash), m.Snapshot, 3*every, log)
+	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
+	h, err := web.New(string(hash), m.Snapshot, ctl, 3*every, log)
 	if err != nil {
 		return err
 	}
@@ -155,7 +165,7 @@ func serve(c *config) error {
 	polled := make(chan struct{})
 	go func() { defer close(polled); m.Run(ctx, every) }()
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second,
-		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
+		WriteTimeout: 2 * time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 	log.Info("running", "url", "http://"+ln.Addr().String()+"/")
@@ -163,7 +173,8 @@ func serve(c *config) error {
 	case err = <-served:
 		stop()
 	case <-ctx.Done():
-		end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Long enough for a change that is being sent.
+		end, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		err = srv.Shutdown(end)
 	}

@@ -1,0 +1,236 @@
+// Package ocitest simulates the part of Oracle's API that this program uses.
+package ocitest
+
+import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/novaua/cloud-progress-monitor/internal/oci"
+)
+
+var key = sync.OnceValue(func() *rsa.PrivateKey {
+	k, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	return k
+})
+
+// Server is a simulated account.
+type Server struct {
+	t      testing.TB
+	Client *oci.Client
+
+	mu        sync.Mutex
+	instances []oci.Instance
+	disks     map[string]oci.BootVolume
+	done      map[string]oci.Instance // by retry token
+	changes   []string                // made, not asked for
+	launched  []oci.Launch
+
+	Refuse     int  // answer changes with this status
+	LoseAnswer bool // make the next change, but cut the connection
+	Hide       bool // new machines aren't listed yet
+	ListFails  bool
+}
+
+func New(t testing.TB) *Server {
+	s := &Server{t: t, disks: map[string]oci.BootVolume{}, done: map[string]oci.Instance{}}
+	h := httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(h.Close)
+	s.Client = oci.NewClient(&oci.Config{User: "u", Tenancy: "root", Fingerprint: "f", Region: "xx-test-1", Key: key()})
+	s.Client.SetBase(h.URL)
+	return s
+}
+
+// Set changes the simulator's switches.
+func (s *Server) Set(f func(*Server)) { s.mu.Lock(); defer s.mu.Unlock(); f(s) }
+
+// Add puts a Windows machine into the account.
+func (s *Server) Add(name, state string, ocpus, memory, disk int) (id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.add(name, state, "VM.Standard.E5.Flex", ocpus, memory, disk).ID
+}
+
+func (s *Server) add(name, state, shape string, ocpus, memory, disk int) oci.Instance {
+	i := oci.Instance{ID: fmt.Sprintf("id-%d-%s", len(s.instances), name), Name: name, State: state, Shape: shape, AvailabilityDomain: "AD-1"}
+	i.ShapeConfig.OCPUs, i.ShapeConfig.MemoryGB, i.Source.ImageID = float64(ocpus), float64(memory), "windows"
+	s.instances = append(s.instances, i)
+	s.disks[i.ID] = oci.BootVolume{SizeGB: float64(disk), VPUPerGB: 10}
+	return i
+}
+
+// SetState changes a machine's state.
+func (s *Server) SetState(name, state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for n := range s.instances {
+		if s.instances[n].Name == name {
+			s.instances[n].State = state
+		}
+	}
+}
+
+// Changes are the changes made so far, such as "START dev-pc".
+func (s *Server) Changes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.changes...)
+}
+
+// Launched are the details of the machines created.
+func (s *Server) Launched() []oci.Launch {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]oci.Launch(nil), s.launched...)
+}
+
+var auth = regexp.MustCompile(`headers="([^"]+)",signature="([^"]+)"$`)
+
+func (s *Server) signed(r *http.Request, body []byte) bool {
+	want := "date (request-target) host"
+	if r.Method == "POST" {
+		want += " x-content-sha256 content-type content-length"
+		h := sha256.Sum256(body)
+		if r.Header.Get("X-Content-Sha256") != base64.StdEncoding.EncodeToString(h[:]) || r.Header.Get("Content-Length") == "" {
+			return false
+		}
+	}
+	m := auth.FindStringSubmatch(r.Header.Get("Authorization"))
+	if m == nil || m[1] != want {
+		return false
+	}
+	var lines []string
+	for _, h := range strings.Fields(m[1]) {
+		v := r.Header.Get(h)
+		switch h {
+		case "(request-target)":
+			v = strings.ToLower(r.Method) + " " + r.RequestURI
+		case "host":
+			v = r.Host
+		}
+		lines = append(lines, h+": "+v)
+	}
+	sig, _ := base64.StdEncoding.DecodeString(m[2])
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return rsa.VerifyPKCS1v15(&key().PublicKey, crypto.SHA256, sum[:], sig) == nil
+}
+
+func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	body, _ := io.ReadAll(r.Body)
+	answer := func(status int, v any) {
+		w.WriteHeader(status)
+		json.NewEncoder(w).Encode(v)
+	}
+	type problem struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if !s.signed(r, body) {
+		s.t.Errorf("%s %s: bad signature", r.Method, r.URL.Path)
+		answer(401, problem{"NotAuthenticated", "bad signature"})
+		return
+	}
+	id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	if r.Method == "POST" {
+		token := r.Header.Get("Opc-Retry-Token")
+		if token == "" {
+			s.t.Error("a change without a retry token")
+		}
+		if s.Refuse != 0 {
+			answer(s.Refuse, problem{"LimitExceeded", "no room"})
+			return
+		}
+		inst, repeated := s.done[token]
+		if !repeated {
+			if r.URL.Path == "/instances" {
+				var l oci.Launch
+				if err := json.Unmarshal(body, &l); err != nil {
+					s.t.Error(err)
+				}
+				s.launched = append(s.launched, l)
+				inst = s.add(l.Name, "PROVISIONING", l.Shape, l.ShapeConfig.OCPUs, l.ShapeConfig.MemoryGB, l.Source.DiskGB)
+				s.changes = append(s.changes, "CREATE "+l.Name)
+			} else {
+				action := r.URL.Query().Get("action")
+				for n := range s.instances {
+					if s.instances[n].ID == id {
+						s.instances[n].State = map[string]string{"START": "STARTING", "SOFTSTOP": "STOPPING"}[action]
+						inst = s.instances[n]
+					}
+				}
+				if inst.ID == "" {
+					answer(404, problem{"NotAuthorizedOrNotFound", "no such instance"})
+					return
+				}
+				s.changes = append(s.changes, action+" "+inst.Name)
+			}
+			s.done[token] = inst
+		}
+		if s.LoseAnswer {
+			s.LoseAnswer = false
+			panic(http.ErrAbortHandler)
+		}
+		answer(200, inst)
+		return
+	}
+	switch {
+	case r.URL.Path == "/instances":
+		if s.ListFails {
+			answer(500, problem{"InternalError", "try later"})
+			return
+		}
+		out := []oci.Instance{}
+		for _, i := range s.instances {
+			if !s.Hide || i.State != "PROVISIONING" {
+				out = append(out, i)
+			}
+		}
+		answer(200, out)
+	case r.URL.Path == "/vnicAttachments":
+		answer(200, []oci.VNICAttachment{})
+	case r.URL.Path == "/bootVolumeAttachments":
+		out := []oci.BootVolumeAttachment{}
+		for _, i := range s.instances {
+			if i.State != "PROVISIONING" { // comes later, as at Oracle
+				out = append(out, oci.BootVolumeAttachment{InstanceID: i.ID, BootVolumeID: i.ID, State: "ATTACHED"})
+			}
+		}
+		answer(200, out)
+	case strings.HasPrefix(r.URL.Path, "/bootVolumes/"):
+		answer(200, s.disks[id])
+	case strings.HasPrefix(r.URL.Path, "/images/"):
+		answer(200, oci.Image{OS: "Windows", OSVersion: "Server"})
+	case r.URL.Path == "/images":
+		type image struct {
+			ID    string `json:"id"`
+			Name  string `json:"displayName"`
+			State string `json:"lifecycleState"`
+		}
+		base := "Windows-" + strings.Replace(strings.Replace(r.URL.Query().Get("operatingSystemVersion"), " ", "-", -1), "Standard", "Standard-Edition-VM-", 1)
+		answer(200, []image{{"pv", base + "PV-2026.12.01-0", "AVAILABLE"}, {"newest", base + "2026.11.14-3", "AVAILABLE"}, {"older", base + "2026.10.14-0", "AVAILABLE"}})
+	case r.URL.Path == "/subnets":
+		answer(200, []oci.Subnet{{ID: "sub-pub", Name: "public", CIDR: "10.0.0.0/24", State: "AVAILABLE"},
+			{ID: "sub-priv", Name: "private", CIDR: "10.0.1.0/24", State: "AVAILABLE", Private: true}, {ID: "sub-old", Name: "gone", State: "TERMINATED"}})
+	case r.URL.Path == "/availabilityDomains":
+		answer(200, []map[string]string{{"name": "AD-1"}})
+	default:
+		s.t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		answer(404, problem{"NotFound", r.URL.Path})
+	}
+}

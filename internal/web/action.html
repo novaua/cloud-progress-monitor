@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="narrow">
+{{if .Err}}<h1>Not possible</h1>
+<p class="note bad" role="alert">{{.Err}}</p>
+{{else if .Result}}<h1>{{if .Result.OK}}Done{{else if .Result.Unknown}}No answer{{else}}Not done{{end}}</h1>
+<p class="note{{if not .Result.OK}} bad{{end}}" role="status">{{.Result.Text}}</p>
+{{if .Result.Unknown}}<form method="post" action="/run"><input type="hidden" name="op" value="{{.Op.Token}}"><button class="go">Try again</button></form>{{end}}
+{{else}}<h1>{{if eq .Op.Kind "start"}}Start{{else}}Stop{{end}} {{.Op.Name}}?</h1>
+{{if eq .Op.Kind "stop"}}<p>Its system is asked to shut down. Unsaved work in open programs may be lost, and Oracle cuts the power after 15 minutes. The disk stays and still costs money.</p>{{end}}
+{{if or .Op.Before .Op.After}}<p>All machines together, per 24 h: {{usd .Op.Before}} now, <strong>{{usd .Op.After}}</strong> after it.</p>{{end}}
+<form method="post" action="/run" class="actions"><input type="hidden" name="op" value="{{.Op.Token}}"><button class="go">{{if eq .Op.Kind "start"}}Start{{else}}Stop{{end}} {{.Op.Name}}</button> <a href="/">Cancel</a></form>
+{{end}}
+<p><a href="/">Back to the machines</a></p>
+</main>
+</body>
+</html>

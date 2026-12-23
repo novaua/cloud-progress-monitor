@@ -30,12 +30,14 @@ type API interface {
 
 // Machine is one instance as the page shows it.
 type Machine struct {
+	ID                         string
 	Name, State, Shape, IP, OS string
 	OCPUs, MemoryGB, DiskGB    float64
 	RunningSince               time.Time // zero unless running
 	SinceExact                 bool      // false: it ran already when first seen
 	Running                    time.Duration
 	PerDay                     float64 // USD per 24 h in the present state
+	RunPerDay, StopPerDay      float64 // USD per 24 h when running and when stopped
 	PriceKnown                 bool
 	Cost                       float64 // USD since first seen
 	CostComplete               bool    // false: some of the time had no known price
@@ -75,10 +77,10 @@ type Monitor struct {
 	log          *slog.Logger
 	now          func() time.Time
 
-	// Used by Poll only.
-	usage  map[string]*usage
-	vnics  map[string]oci.VNIC
-	images map[string]oci.Image
+	polling sync.Mutex // held by Poll; guards the next three
+	usage   map[string]*usage
+	vnics   map[string]oci.VNIC
+	images  map[string]oci.Image
 
 	mu   sync.Mutex
 	snap Snapshot
@@ -109,6 +111,9 @@ func New(api API, compartments []string, prices Prices, stateFile string, log *s
 	return m, nil
 }
 
+// Prices are the prices in use.
+func (m *Monitor) Prices() Prices { return m.prices }
+
 func (m *Monitor) Snapshot() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -132,6 +137,8 @@ func (m *Monitor) Run(ctx context.Context, every time.Duration) {
 // Poll reads everything once. When a list can't be read, the last good
 // snapshot stays, with the error.
 func (m *Monitor) Poll(ctx context.Context) {
+	m.polling.Lock()
+	defer m.polling.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	machines, warnings, err := m.read(ctx)
@@ -190,7 +197,7 @@ func (m *Monitor) read(ctx context.Context) ([]Machine, []string, error) {
 			}
 		}
 		for _, i := range instances {
-			mc := Machine{Name: i.Name, State: i.State, Shape: i.Shape, IP: ips[i.ID],
+			mc := Machine{ID: i.ID, Name: i.Name, State: i.State, Shape: i.Shape, IP: ips[i.ID],
 				OCPUs: i.ShapeConfig.OCPUs, MemoryGB: i.ShapeConfig.MemoryGB}
 			img, err := m.image(ctx, i.Source.ImageID)
 			if err != nil {
@@ -270,6 +277,7 @@ func (m *Monitor) count(i oci.Instance, now time.Time, compute, disk float64, kn
 	mc.RunningSince, mc.SinceExact = u.RunningSince, u.SinceExact
 	mc.Running = time.Duration(u.RunningSec * float64(time.Second))
 	mc.Cost, mc.CostComplete, mc.PriceKnown = u.Cost, !u.CostPartial, known
+	mc.RunPerDay, mc.StopPerDay = (compute+disk)*24, disk*24
 	if i.State != terminated {
 		mc.PerDay = disk * 24
 	}

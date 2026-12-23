@@ -46,3 +46,11 @@ func (p Prices) hourly(i oci.Instance, os string, disk oci.BootVolume) (compute,
 	}
 	return compute, disk.SizeGB * (p.DiskGBMonth + p.DiskVPUPerMonth*disk.VPUPerGB) / hoursPerMonth, known
 }
+
+// PerDay is the price of a machine for 24 h, running and stopped.
+func (p Prices) PerDay(shape, os string, ocpus, memoryGB, diskGB, vpuPerGB int) (run, stopped float64, known bool) {
+	i := oci.Instance{Shape: shape}
+	i.ShapeConfig.OCPUs, i.ShapeConfig.MemoryGB = float64(ocpus), float64(memoryGB)
+	c, d, known := p.hourly(i, os, oci.BootVolume{SizeGB: float64(diskGB), VPUPerGB: float64(vpuPerGB)})
+	return (c + d) * 24, d * 24, known
+}

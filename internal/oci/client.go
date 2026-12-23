@@ -1,6 +1,7 @@
 package oci
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -13,6 +14,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,6 +29,7 @@ type Client struct {
 	cfg  *Config
 	http *http.Client
 	base string // https://iaas.<region>.oraclecloud.com/20160918
+	iam  string // https://identity.<region>.oraclecloud.com/20160918
 	now  func() time.Time
 }
 
@@ -33,6 +37,7 @@ func NewClient(cfg *Config) *Client {
 	return &Client{
 		cfg:  cfg,
 		base: "https://iaas." + cfg.Region + ".oraclecloud.com/20160918",
+		iam:  "https://identity." + cfg.Region + ".oraclecloud.com/20160918",
 		now:  time.Now,
 		http: &http.Client{
 			Timeout: 20 * time.Second,
@@ -41,6 +46,9 @@ func NewClient(cfg *Config) *Client {
 		},
 	}
 }
+
+// SetBase sends every request to another server, such as a simulated API.
+func (c *Client) SetBase(url string) { c.base, c.iam = url, url }
 
 // Tenancy is the root compartment.
 func (c *Client) Tenancy() string { return c.cfg.Tenancy }
@@ -56,19 +64,29 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("Oracle API: %d %s: %s", e.Status, e.Code, e.Message)
 }
 
-// sign adds the headers of OCI's request signature, version 1.
-func (c *Client) sign(r *http.Request) error {
+// sign adds the headers of OCI's request signature, version 1. A POST signs
+// its body too, also an empty one.
+func (c *Client) sign(r *http.Request, body []byte) error {
 	date := c.now().UTC().Format(http.TimeFormat)
 	r.Header.Set("Date", date)
-	text := "date: " + date + "\n(request-target): get " + r.URL.RequestURI() + "\nhost: " + r.URL.Host
+	names := "date (request-target) host"
+	text := "date: " + date + "\n(request-target): " + strings.ToLower(r.Method) + " " + r.URL.RequestURI() + "\nhost: " + r.URL.Host
+	if r.Method == http.MethodPost {
+		h := sha256.Sum256(body)
+		digest := base64.StdEncoding.EncodeToString(h[:])
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Content-Sha256", digest)
+		names += " x-content-sha256 content-type content-length"
+		text += "\nx-content-sha256: " + digest + "\ncontent-type: application/json\ncontent-length: " + strconv.Itoa(len(body))
+	}
 	sum := sha256.Sum256([]byte(text))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, c.cfg.Key, crypto.SHA256, sum[:])
 	if err != nil {
 		return err
 	}
 	r.Header.Set("Authorization", fmt.Sprintf(
-		`Signature version="1",keyId="%s/%s/%s",algorithm="rsa-sha256",headers="date (request-target) host",signature="%s"`,
-		c.cfg.Tenancy, c.cfg.User, c.cfg.Fingerprint, base64.StdEncoding.EncodeToString(sig)))
+		`Signature version="1",keyId="%s/%s/%s",algorithm="rsa-sha256",headers="%s",signature="%s"`,
+		c.cfg.Tenancy, c.cfg.User, c.cfg.Fingerprint, names, base64.StdEncoding.EncodeToString(sig)))
 	return nil
 }
 
@@ -78,12 +96,30 @@ func (c *Client) get(ctx context.Context, path string, q url.Values, out any) (n
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	return c.do(ctx, http.MethodGet, u, nil, "", out)
+}
+
+// post sends one change. The retry token lets the same change be sent again
+// without being made twice.
+func (c *Client) post(ctx context.Context, path string, q url.Values, body []byte, retryToken string, out any) error {
+	u := c.base + path
+	if len(q) > 0 {
+		u += "?" + q.Encode()
+	}
+	_, err := c.do(ctx, http.MethodPost, u, body, retryToken, out)
+	return err
+}
+
+func (c *Client) do(ctx context.Context, method, u string, content []byte, retryToken string, out any) (next string, err error) {
+	r, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(content))
 	if err != nil {
 		return "", err
 	}
 	r.Header.Set("Accept", "application/json")
-	if err := c.sign(r); err != nil {
+	if retryToken != "" {
+		r.Header.Set("Opc-Retry-Token", retryToken)
+	}
+	if err := c.sign(r, content); err != nil {
 		return "", err
 	}
 	resp, err := c.http.Do(r)

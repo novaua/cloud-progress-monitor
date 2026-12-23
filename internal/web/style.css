@@ -23,3 +23,14 @@ td { border-top: 1px solid var(--line); }
 small { display: block; color: var(--dim); }
 .state { font-weight: 600; } .on { color: var(--on); } .busy { color: var(--busy); } .off { color: var(--dim); }
 .foot { color: var(--dim); font-size: 13px; }
+h2 { font-size: 16px; margin: 24px 0 8px; }
+.button { padding: 8px 12px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); text-decoration: none; margin-left: auto; }
+button.go { background: var(--accent); color: var(--card); }
+.log { list-style: none; padding: 0; margin: 0; } .log time { color: var(--dim); }
+.narrow { max-width: 640px; }
+.fields { display: grid; gap: 12px; } .fields label { display: grid; gap: 4px; } .fields label.check { display: block; }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+select, .fields input:not([type=checkbox]) { font: inherit; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
+.card { margin-top: 24px; padding: 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--card); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; } dt { color: var(--dim); } dd { margin: 0; }
+.actions { display: flex; gap: 16px; align-items: center; }

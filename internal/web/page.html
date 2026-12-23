@@ -4,6 +4,7 @@
 <body>
 <header>
 <h1>Cloud progress monitor</h1>
+<a class="button" href="/create">New machine</a>
 <form method="post" action="/logout"><button class="quiet">Log out</button></form>
 </header>
 <main>
@@ -12,10 +13,10 @@
 {{range .Warnings}}<p class="note">{{.}}</p>{{end}}
 {{if .Updated.IsZero}}{{if not .Err}}<p>Waiting for the first answer from Oracle.</p>{{end}}
 {{else}}
-<p class="sum"><strong>{{usd .PerDay}}</strong> per 24 h as it stands now{{if not .Exact}}, without machines of unknown price{{end}}. Updated {{ago .Updated}} ago.</p>
+<p class="sum"><strong>{{usd .PerDay}}</strong> per 24 h as it stands now, of at most {{usd .Max}}{{if not .Exact}}, without machines of unknown price{{end}}. Updated {{ago .Updated}} ago.</p>
 {{if .Machines}}
 <div class="scroll"><table>
-<thead><tr><th>Machine</th><th>State</th><th>Size</th><th>Private IP</th><th>Running</th><th class="n">Per 24 h</th><th class="n">Cost so far</th></tr></thead>
+<thead><tr><th>Machine</th><th>State</th><th>Size</th><th>Private IP</th><th>Running</th><th class="n">Per 24 h</th><th class="n">Cost so far</th><th></th></tr></thead>
 <tbody>
 {{range .Machines}}<tr>
 <td><strong>{{.Name}}</strong><small>{{or .OS "unknown system"}}</small></td>
@@ -23,12 +24,16 @@
 <td>{{num .OCPUs}} OCPU, {{num .MemoryGB}} GB<small>{{.Shape}}{{if .DiskGB}}, {{num .DiskGB}} GB disk{{end}}</small></td>
 <td>{{or .IP "–"}}</td>
 <td>{{span .Running}}<small>{{if not .RunningSince.IsZero}}{{if .SinceExact}}since{{else}}since before{{end}} {{utc .RunningSince}}{{end}}</small></td>
-<td class="n">{{if .PriceKnown}}{{usd .PerDay}}{{else}}unknown{{end}}</td>
+<td class="n">{{if .PriceKnown}}{{usd .PerDay}}<small>{{if eq .State "RUNNING"}}stopped {{usd .StopPerDay}}{{else if eq .State "STOPPED"}}running {{usd .RunPerDay}}{{end}}</small>{{else}}unknown{{end}}</td>
 <td class="n">{{if not .CostComplete}}at least {{end}}{{usd .Cost}}<small>since {{utc .FirstSeen}}</small></td>
+<td>{{if or (eq .State "RUNNING") (eq .State "STOPPED")}}<form method="post" action="/confirm"><input type="hidden" name="machine" value="{{key .ID}}">{{if eq .State "RUNNING"}}<button name="action" value="stop">Stop…</button>{{else}}<button name="action" value="start">Start…</button>{{end}}</form>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table></div>
 {{else}}<p>There are no machines.</p>{{end}}
+{{if .Recent}}<h2>Latest actions</h2>
+<ul class="log">{{range .Recent}}<li><time>{{utc .Time}}</time> {{.Action}} <strong>{{.Name}}</strong>: {{.Result}}{{with .Detail}} – {{.}}{{end}}</li>
+{{end}}</ul>{{end}}
 <p class="foot">Hours and costs are counted since this monitor first saw a machine. They are estimates from list prices, without free allowances, tax or extra volumes; Oracle's bill is what counts.</p>
 {{end}}
 </main>

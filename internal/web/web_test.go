@@ -6,11 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
+	"github.com/novaua/cloud-progress-monitor/internal/oci/ocitest"
 )
 
 const password = "correct horse battery"
@@ -20,6 +25,8 @@ type rig struct {
 	s      *server
 	h      http.Handler
 	snap   monitor.Snapshot
+	sim    *ocitest.Server
+	mon    *monitor.Monitor
 	at     time.Time
 	logs   bytes.Buffer
 	cookie *http.Cookie
@@ -28,7 +35,14 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	r := &rig{t: t, at: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
 	h, _ := hash(password, 10)
-	s, err := newServer(h, func() monitor.Snapshot { return r.snap }, 3*time.Minute, slog.New(slog.NewTextHandler(&r.logs, nil)))
+	r.sim = ocitest.New(t)
+	quiet := slog.New(slog.DiscardHandler)
+	var err error
+	if r.mon, err = monitor.New(r.sim.Client, []string{"root"}, monitor.DefaultPrices(), filepath.Join(t.TempDir(), "state.json"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	ctl := control.New(r.sim.Client, r.mon, "root", 20, control.Self("none"), filepath.Join(t.TempDir(), "actions.jsonl"), quiet)
+	s, err := newServer(h, func() monitor.Snapshot { return r.snap }, ctl, 3*time.Minute, slog.New(slog.NewTextHandler(&r.logs, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,5 +180,72 @@ func TestPasswordHash(t *testing.T) {
 		if _, err := parseHash(bad); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+var opField = regexp.MustCompile(`name="op" value="([A-Z0-9]+)"`)
+
+func TestActions(t *testing.T) {
+	r := newRig(t)
+	id := r.sim.Add("dev-pc", "STOPPED", 2, 16, 256)
+	r.mon.Poll(t.Context())
+	r.snap = r.mon.Snapshot()
+	start := url.Values{"action": {"start"}, "machine": {control.Key(id)}}
+	create := url.Values{"name": {"agent-1"}, "system": {control.Systems[1].Label}, "shape": {control.Shapes[1].Name}, "ocpus": {"1"},
+		"memory": {"8"}, "disk": {"100"}, "subnet": {control.Key("sub-pub")}, "domain": {"AD-1"}, "public": {"on"}}
+	for _, p := range []string{"/confirm", "/create", "/run"} {
+		if w := r.do("POST", p, start); w.Code != 303 {
+			t.Errorf("%s without a login: %d", p, w.Code)
+		}
+	}
+	r.login(password)
+	op := func(w *httptest.ResponseRecorder, want ...string) url.Values {
+		t.Helper()
+		b := w.Body.String()
+		for _, s := range want {
+			if !strings.Contains(b, s) {
+				t.Errorf("%q is missing in\n%s", s, b)
+			}
+		}
+		m := opField.FindStringSubmatch(b)
+		if m == nil {
+			t.Fatalf("no question in\n%s", b)
+		}
+		return url.Values{"op": {m[1]}}
+	}
+	if b := r.do("GET", "/", nil).Body.String(); !strings.Contains(b, "Start…") || strings.Contains(b, id) {
+		t.Errorf("the button is missing, or the ID is shown:\n%s", b)
+	}
+	q := op(r.do("POST", "/confirm", start), "Start dev-pc?", "$0.36 now", "$6.99")
+	if w := r.do("POST", "/run", q, func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") }); w.Code != 403 {
+		t.Errorf("another site can start machines: %d", w.Code)
+	}
+	if w := r.do("GET", "/run?"+q.Encode(), nil); w.Code != 405 {
+		t.Errorf("GET /run: %d", w.Code)
+	}
+	if got := r.sim.Changes(); len(got) != 0 {
+		t.Fatalf("changed too early: %v", got)
+	}
+	if b := r.do("POST", "/run", q).Body.String(); !strings.Contains(b, "Oracle is starting dev-pc") {
+		t.Error(b)
+	}
+	for _, preset := range []string{"dev", "agent"} {
+		if b := r.do("GET", "/create?preset="+preset, nil).Body.String(); !strings.Contains(b, "public (public, 10.0.0.0/24)") || strings.Contains(b, "$6.") {
+			t.Error(b)
+		}
+	}
+	q = op(r.do("POST", "/create", create), "agent-1: $3.24 per 24 h", "with a public address", "limit $20.00", "Windows-Server-2022-Standard-Edition-VM-2026.11.14-3")
+	if b := r.do("POST", "/run", q).Body.String(); !strings.Contains(b, "Oracle is creating agent-1") {
+		t.Error(b)
+	}
+	create.Set("name", "<script>")
+	if b := r.do("POST", "/create", create).Body.String(); !strings.Contains(b, "The name needs") || strings.Contains(b, "<script>") || opField.MatchString(b) {
+		t.Error(b)
+	}
+	if got := r.sim.Changes(); !slices.Equal(got, []string{"START dev-pc", "CREATE agent-1"}) {
+		t.Error(got)
+	}
+	if b := r.do("GET", "/", nil).Body.String(); !strings.Contains(b, "Latest actions") {
+		t.Error("no action log on the page")
 	}
 }

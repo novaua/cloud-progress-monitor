@@ -16,7 +16,7 @@ func TestLoadConfig(t *testing.T) {
 	}
 	const paths = `"ociConfig":"/x/oci","stateFile":"state.json","passwordFile":"password"`
 	c, err := load(`{` + paths + `}`)
-	if err != nil || c.Listen != "127.0.0.1:8780" || c.PollSeconds != 60 || c.OCIConfig != "/x/oci" ||
+	if err != nil || c.Listen != "127.0.0.1:8780" || c.PollSeconds != 60 || c.MaxPerDay != 20 || c.OCIConfig != "/x/oci" ||
 		c.StateFile != filepath.Join(filepath.Dir(file), "state.json") || c.Prices.WindowsOCPU == 0 {
 		t.Fatalf("%+v %v", c, err)
 	}
