@@ -31,23 +31,26 @@ type server struct {
 	now   func() time.Time
 	tmpl  *template.Template
 	css   []byte
+
+	sshHost string // how the user's computer reaches this one; may be empty
 }
 
-// New makes the handler. Data older than stale is shown as old.
-func New(passwordHash string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
-	s, err := newServer(passwordHash, snap, ctl, stale, log)
+// New makes the handler. Data older than stale is shown as old. sshHost is
+// for the tunnel command, and may be empty.
+func New(passwordHash, sshHost string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+	s, err := newServer(passwordHash, sshHost, snap, ctl, stale, log)
 	if err != nil {
 		return nil, err
 	}
 	return s.handler(), nil
 }
 
-func newServer(passwordHash string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (*server, error) {
+func newServer(passwordHash, sshHost string, snap func() monitor.Snapshot, ctl *control.Control, stale time.Duration, log *slog.Logger) (*server, error) {
 	h, err := parseHash(passwordHash)
 	if err != nil {
 		return nil, err
 	}
-	s := &server{snap: snap, ctl: ctl, stale: stale, log: log, now: time.Now}
+	s := &server{sshHost: sshHost, snap: snap, ctl: ctl, stale: stale, log: log, now: time.Now}
 	s.auth = &auth{hash: h, now: func() time.Time { return s.now() }, sessions: map[[32]byte]time.Time{}}
 	s.tmpl, err = template.New("").Funcs(template.FuncMap{
 		"usd":  func(f float64) string { return fmt.Sprintf("$%.2f", f) },
@@ -75,6 +78,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /logout", s.logout)
 	mux.HandleFunc("GET /create", s.need(s.createForm))
 	mux.HandleFunc("POST /create", s.need(s.createCheck))
+	mux.HandleFunc("GET /desktop", s.need(s.desktop))
+	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))
 	mux.HandleFunc("POST /confirm", s.need(s.confirm))
 	mux.HandleFunc("POST /run", s.need(s.run))
 	return secure(http.NewCrossOriginProtection().Handler(mux))

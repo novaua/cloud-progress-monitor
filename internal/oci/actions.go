@@ -99,3 +99,17 @@ func (c *Client) action(ctx context.Context, id, action, retryToken string) (i I
 	err = c.post(ctx, "/instances/"+url.PathEscape(id), url.Values{"action": {action}}, nil, retryToken, &i)
 	return i, err
 }
+
+// Credentials are the first login of a Windows instance. They are secret:
+// never log or save them.
+type Credentials struct {
+	User     string `json:"username"`
+	Password string `json:"password"`
+}
+
+// InitialCredentials reads the login Oracle made for a Windows instance. It
+// stays the same there after the password is changed in Windows.
+func (c *Client) InitialCredentials(ctx context.Context, id string) (v Credentials, err error) {
+	_, err = c.get(ctx, "/instances/"+url.PathEscape(id)+"/initialCredentials", nil, &v)
+	return v, err
+}

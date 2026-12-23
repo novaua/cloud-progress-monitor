@@ -34,3 +34,5 @@ select, .fields input:not([type=checkbox]) { font: inherit; width: 100%; padding
 .card { margin-top: 24px; padding: 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--card); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; } dt { color: var(--dim); } dd { margin: 0; }
 .actions { display: flex; gap: 16px; align-items: center; }
+code, pre { font: 14px/1.5 ui-monospace, monospace; } .copy { user-select: all; }
+pre { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); white-space: pre-wrap; overflow-wrap: anywhere; }

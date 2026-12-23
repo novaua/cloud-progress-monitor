@@ -25,8 +25,12 @@ func TestLoadConfig(t *testing.T) {
 	if err != nil || c.Prices.Shapes["X"].OCPU != 1 || c.Prices.Shapes["VM.Standard.E5.Flex"].OCPU == 0 || c.Prices.WindowsOCPU == 0 {
 		t.Fatalf("%+v %v", c, err)
 	}
+	if c, err := load(`{` + paths + `,"sshHost":"me@bridge.example"}`); err != nil || c.SSHHost != "me@bridge.example" {
+		t.Errorf("sshHost: %v", err)
+	}
 	for _, bad := range []string{`{}`, `{` + paths + `,"listen":"0.0.0.0:8780"}`, `{` + paths + `,"listen":":8780"}`,
-		`{` + paths + `,"pollSeconds":1}`, `{` + paths + `,"typo":1}`, `{` + paths + `} x`} {
+		`{` + paths + `,"pollSeconds":1}`, `{` + paths + `,"typo":1}`, `{` + paths + `,"sshHost":"-oProxyCommand=x"}`, `{` + paths + `,"sshHost":"a@b; x"}`,
+		`{` + paths + `} x`} {
 		if _, err := load(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}

@@ -1,6 +1,6 @@
 # Cloud progress monitor
 
-A tiny control panel for the machines of an Oracle Cloud account: see them with their state, hours and estimated cost, start and stop them, and create new ones with the price shown first. One Go binary without dependencies, made to run on the smallest instance.
+A tiny control panel for the machines of an Oracle Cloud account: see them with their state, hours and estimated cost, start and stop them, create new ones with the price shown first, and get what a Remote Desktop login needs. One Go binary without dependencies, made to run on the smallest instance.
 
 - **Asks first.** Every change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
 - **A cost limit** (`maxPerDay`): it doesn't start or create anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
@@ -8,7 +8,7 @@ A tiny control panel for the machines of an Oracle Cloud account: see them with 
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
 
-So far it creates Windows Server machines only. Planned: delete, Remote Desktop details, the progress of a project and of setup tasks, automatic stop.
+So far it creates Windows Server machines only. Planned: delete, the progress of a project and of setup tasks, automatic stop.
 
 ## Build
 
@@ -65,6 +65,12 @@ ssh -L 8780:127.0.0.1:8780 <user>@<server>
 
 Then open <http://127.0.0.1:8780>.
 
+## Remote Desktop
+
+"Remote Desktop" beside a Windows machine shows its private address, the SSH tunnel command to run on your own computer, and the address to connect to. Port 3389 needs no opening to the internet, only to this server: the network's firewall rules must allow TCP 3389 from its private address.
+
+"Show the initial password" asks Oracle for the password the machine was made with. It is shown once per click and never saved or logged; the log says only that it was shown. Windows wants a new one at the first login, and Oracle doesn't know that one. This hasn't been tried with a real machine yet.
+
 ## Settings
 
 `config.json`; relative paths start at its folder.
@@ -80,6 +86,7 @@ Then open <http://127.0.0.1:8780>.
 | `actionLog` | every change and its result, one JSON object a line |
 | `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
+| `sshHost` | how your computer reaches this server, such as `user@server`, for the tunnel command; optional |
 | `prices` | replaces the built-in prices, see `internal/monitor/prices.go` |
 
 Costs are estimates from Oracle's list prices of 2026-12-10, counted since the monitor first saw a machine, without free allowances, tax or extra volumes.

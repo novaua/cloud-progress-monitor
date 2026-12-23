@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="narrow">
+<p><a href="/">Back to the machines</a></p>
+<h1>Remote Desktop: {{.Name}}</h1>
+{{with .Err}}<p class="note bad" role="alert">{{.}}</p>{{end}}
+{{if ne .State "RUNNING"}}<p class="note">This machine is {{.State}}. You can connect only while it is RUNNING.</p>{{end}}
+{{if .IP}}<p>Private address: <code>{{.IP}}</code></p>
+<h2>1. Open the tunnel</h2>
+<p>Run this on your own computer and leave it open:</p>
+<pre class="copy">ssh -N -L 127.0.0.1:{{.LocalPort}}:{{.IP}}:3389 {{or .SSHHost "<user>@<server>"}}</pre>
+{{if not .SSHHost}}<p><small>Put in the login you use for this server, or set <code>sshHost</code> in the config.</small></p>{{end}}
+<h2>2. Connect</h2>
+<p>In Remote Desktop, connect to:</p>
+<pre class="copy">127.0.0.1:{{.LocalPort}}</pre>
+<p><small>The network's firewall rules must let this server reach the machine on port 3389.</small></p>
+{{else}}<p class="note">Its private address isn't known yet. Open this page again in a minute.</p>{{end}}
+<h2>First login</h2>
+{{with .Login}}<dl>
+<dt>User</dt><dd><code class="copy">{{.User}}</code></dd>
+<dt>Initial password</dt><dd><code class="copy">{{.Password}}</code></dd>
+</dl>
+<p>Windows asks for a new password at the first login. Keep the new one in your password manager: this one stops working then.</p>
+<p><a href="/desktop?machine={{$.Key}}">Hide the password</a></p>
+{{else}}<p>Oracle knows only the password the machine was made with, not one you set later. It isn't saved or logged here.</p>
+<form method="post" action="/desktop/password"><input type="hidden" name="machine" value="{{.Key}}"><button>Show the initial password</button></form>{{end}}
+</main>
+</body>
+</html>

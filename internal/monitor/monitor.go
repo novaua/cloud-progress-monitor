@@ -44,6 +44,9 @@ type Machine struct {
 	FirstSeen                  time.Time
 }
 
+// Windows tells whether the machine is known to run Windows.
+func (m Machine) Windows() bool { return strings.HasPrefix(m.OS, "Windows") }
+
 // Snapshot is the result of the last good poll, and the error of a later one.
 type Snapshot struct {
 	Machines []Machine

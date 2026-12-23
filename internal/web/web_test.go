@@ -30,6 +30,7 @@ type rig struct {
 	at     time.Time
 	logs   bytes.Buffer
 	cookie *http.Cookie
+	dir    string // state and action log
 }
 
 func newRig(t *testing.T) *rig {
@@ -37,12 +38,14 @@ func newRig(t *testing.T) *rig {
 	h, _ := hash(password, 10)
 	r.sim = ocitest.New(t)
 	quiet := slog.New(slog.DiscardHandler)
+	logs := slog.New(slog.NewTextHandler(&r.logs, nil))
+	r.dir = t.TempDir()
 	var err error
-	if r.mon, err = monitor.New(r.sim.Client, []string{"root"}, monitor.DefaultPrices(), filepath.Join(t.TempDir(), "state.json"), quiet); err != nil {
+	if r.mon, err = monitor.New(r.sim.Client, []string{"root"}, monitor.DefaultPrices(), filepath.Join(r.dir, "state.json"), quiet); err != nil {
 		t.Fatal(err)
 	}
-	ctl := control.New(r.sim.Client, r.mon, "root", 20, control.Self("none"), filepath.Join(t.TempDir(), "actions.jsonl"), quiet)
-	s, err := newServer(h, func() monitor.Snapshot { return r.snap }, ctl, 3*time.Minute, slog.New(slog.NewTextHandler(&r.logs, nil)))
+	ctl := control.New(r.sim.Client, r.mon, "root", 20, control.Self("none"), filepath.Join(r.dir, "actions.jsonl"), logs)
+	s, err := newServer(h, "me@bridge.example", func() monitor.Snapshot { return r.snap }, ctl, 3*time.Minute, logs)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,6 +30,7 @@ type API interface {
 	Start(ctx context.Context, id, retryToken string) (oci.Instance, error)
 	Stop(ctx context.Context, id, retryToken string) (oci.Instance, error)
 	Launch(ctx context.Context, l oci.Launch, retryToken string) (oci.Instance, error)
+	InitialCredentials(ctx context.Context, id string) (oci.Credentials, error)
 	Subnets(ctx context.Context, compartment string) ([]oci.Subnet, error)
 	AvailabilityDomains(ctx context.Context) ([]string, error)
 	LatestImage(ctx context.Context, compartment, os, version, prefix, shape string) (id, name string, err error)

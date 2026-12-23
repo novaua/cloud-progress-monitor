@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -50,8 +51,12 @@ type config struct {
 	ActionLog    string          `json:"actionLog"`
 	MaxPerDay    float64         `json:"maxPerDay"`
 	ThisInstance string          `json:"thisInstance"`
+	SSHHost      string          `json:"sshHost"`
 	Prices       *monitor.Prices `json:"prices"`
 }
+
+// The page shows it inside a command to copy.
+var sshHost = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*$`)
 
 func loadConfig(file string) (*config, error) {
 	data, err := os.ReadFile(file)
@@ -77,6 +82,9 @@ func loadConfig(file string) (*config, error) {
 	}
 	if c.PollSeconds < 15 || c.PollSeconds > 3600 {
 		return nil, fmt.Errorf("%s: pollSeconds must be from 15 to 3600", file)
+	}
+	if c.SSHHost != "" && !sshHost.MatchString(c.SSHHost) {
+		return nil, fmt.Errorf("%s: sshHost must look like user@server", file)
 	}
 	if c.MaxPerDay < 0 {
 		return nil, fmt.Errorf("%s: maxPerDay must not be negative", file)
@@ -152,7 +160,7 @@ func serve(c *config) error {
 	}
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
-	h, err := web.New(string(hash), m.Snapshot, ctl, 3*every, log)
+	h, err := web.New(string(hash), c.SSHHost, m.Snapshot, ctl, 3*every, log)
 	if err != nil {
 		return err
 	}

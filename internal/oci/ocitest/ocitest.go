@@ -44,6 +44,7 @@ type Server struct {
 	LoseAnswer bool // make the next change, but cut the connection
 	Hide       bool // new machines aren't listed yet
 	ListFails  bool
+	NoPassword bool // the initial password isn't there yet
 }
 
 func New(t testing.TB) *Server {
@@ -54,6 +55,9 @@ func New(t testing.TB) *Server {
 	s.Client.SetBase(h.URL)
 	return s
 }
+
+// The first login of every machine.
+const User, Password = "opc", `Sim<b>&"1`
 
 // Set changes the simulator's switches.
 func (s *Server) Set(f func(*Server)) { s.mu.Lock(); defer s.mu.Unlock(); f(s) }
@@ -203,7 +207,27 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(200, out)
 	case r.URL.Path == "/vnicAttachments":
-		answer(200, []oci.VNICAttachment{})
+		out := []oci.VNICAttachment{}
+		for _, i := range s.instances {
+			if i.State != "PROVISIONING" {
+				out = append(out, oci.VNICAttachment{InstanceID: i.ID, VNICID: i.ID, State: "ATTACHED"})
+			}
+		}
+		answer(200, out)
+	case strings.HasPrefix(r.URL.Path, "/vnics/"):
+		for n, i := range s.instances {
+			if i.ID == id {
+				answer(200, oci.VNIC{PrivateIP: fmt.Sprintf("10.0.1.%d", 10+n), Primary: true})
+				return
+			}
+		}
+		answer(404, problem{"NotAuthorizedOrNotFound", "no such VNIC"})
+	case strings.HasPrefix(r.URL.Path, "/instances/") && id == "initialCredentials":
+		if s.NoPassword {
+			answer(404, problem{"NotAuthorizedOrNotFound", "no credentials"})
+			return
+		}
+		answer(200, oci.Credentials{User: User, Password: Password})
 	case r.URL.Path == "/bootVolumeAttachments":
 		out := []oci.BootVolumeAttachment{}
 		for _, i := range s.instances {
