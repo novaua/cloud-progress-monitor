@@ -237,7 +237,7 @@ func TestActions(t *testing.T) {
 			t.Error(b)
 		}
 	}
-	q = op(r.do("POST", "/create", create), "agent-1: $3.24 per 24 h", "with a public address", "limit $20.00", "Windows-Server-2022-Standard-Edition-VM-2026.11.14-3")
+	q = op(r.do("POST", "/create", create), "agent-1: $3.24 per 24 h", "<dt>Running all day</dt><dd><strong>$3.24 per 24 h</strong>", "with a public address", "limit $20.00", "Windows-Server-2022-Standard-Edition-VM-2026.11.14-3")
 	if b := r.do("POST", "/run", q).Body.String(); !strings.Contains(b, "Oracle is creating agent-1") {
 		t.Error(b)
 	}

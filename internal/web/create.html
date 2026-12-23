@@ -10,6 +10,7 @@
 {{with .Op}}<section class="card">
 <h2>{{.Name}}: {{usd .Create.Running}} per 24 h</h2>
 <dl>
+<dt>Running all day</dt><dd><strong>{{usd .Create.Running}} per 24 h</strong></dd>
 <dt>Running 8 h a day</dt><dd>{{usd .Create.EightHours}} per 24 h</dd>
 <dt>Stopped</dt><dd>{{usd .Create.Stopped}} per 24 h (the disk)</dd>
 <dt>Always on, 30 days</dt><dd>{{usd .Create.PerMonth}}</dd>
