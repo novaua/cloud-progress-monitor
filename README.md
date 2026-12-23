@@ -21,6 +21,8 @@ go test ./...
 
 On a machine with 1 GB of RAM, use `GOFLAGS=-p=1`. The first build takes some minutes.
 
+GitHub runs the tests, `.github/checks.sh` (format, vet, no dependencies, no keys or account IDs in any commit, the program starts) and `govulncheck` on every push. It installs nothing anywhere.
+
 ## Set up
 
 1. In Oracle Cloud, make a user of its own for the monitor, in a group that may manage machines and nothing else, and give it an API key:
