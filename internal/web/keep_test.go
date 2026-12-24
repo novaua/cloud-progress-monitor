@@ -18,7 +18,7 @@ func TestKeepOn(t *testing.T) {
 	r.mon.Poll(t.Context())
 	r.snap = r.mon.Snapshot()
 	file := filepath.Join(r.dir, "pc-1.json")
-	if err := r.s.ctl.SetAutoStop([]control.AutoStop{{Machine: "pc-1", After: 15, Activity: file}}, filepath.Join(r.dir, "keep.json")); err != nil {
+	if err := r.s.ctl.SetAutoStop([]control.AutoStop{{Machine: "pc-1", After: 15, Activity: file}}, filepath.Join(r.dir, "keep.json"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	form := url.Values{"machine": {control.Key(id)}, "hours": {"4"}}

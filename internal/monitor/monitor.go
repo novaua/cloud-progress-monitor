@@ -68,13 +68,20 @@ type usage struct {
 	RunningSec   float64   `json:"runningSeconds"`
 	Cost         float64   `json:"costUSD"`
 	CostPartial  bool      `json:"costPartial,omitempty"`
+
+	// Time that had no known price, charged as soon as there is one.
+	OpenSec    float64 `json:"openSeconds,omitempty"`
+	OpenRunSec float64 `json:"openRunningSeconds,omitempty"`
 }
 
 const (
 	running    = "RUNNING"
 	terminated = "TERMINATED"
+	longGap    = 10 * time.Minute
 	forget     = 30 * 24 * time.Hour // an instance that is gone, but not its costs
 )
+
+func (u *usage) complete() bool { return !u.CostPartial && u.OpenSec == 0 }
 
 type Monitor struct {
 	api          API
@@ -267,12 +274,20 @@ func (m *Monitor) count(i oci.Instance, now time.Time, compute, disk float64, kn
 			u.RunningSec += dt.Seconds()
 		}
 		if u.State != terminated && dt > 0 {
-			if known {
-				u.Cost += disk * dt.Hours()
-				if ran {
-					u.Cost += compute * dt.Hours()
-				}
-			} else {
+			u.OpenSec += dt.Seconds()
+			if ran {
+				u.OpenRunSec += dt.Seconds()
+			}
+			switch {
+			case i.State == terminated && u.OpenSec > dt.Seconds():
+				u.CostPartial = true // its price can't be found out any more
+				u.OpenSec, u.OpenRunSec = 0, 0
+			case known:
+				u.Cost += (disk*u.OpenSec + compute*u.OpenRunSec) / 3600
+				u.OpenSec, u.OpenRunSec = 0, 0
+			}
+			// Nobody saw when it changed.
+			if dt > longGap && i.State != u.State && (u.State == running || i.State == running || i.State == terminated) {
 				u.CostPartial = true
 			}
 		}
@@ -288,7 +303,7 @@ func (m *Monitor) count(i oci.Instance, now time.Time, compute, disk float64, kn
 	mc.FirstSeen = u.FirstSeen
 	mc.RunningSince, mc.SinceExact = u.RunningSince, u.SinceExact
 	mc.Running = time.Duration(u.RunningSec * float64(time.Second))
-	mc.Cost, mc.CostComplete, mc.PriceKnown = u.Cost, !u.CostPartial, known
+	mc.Cost, mc.CostComplete, mc.PriceKnown = u.Cost, u.complete(), known
 	mc.RunPerDay, mc.StopPerDay = (compute+disk)*24, disk*24
 	if i.State != terminated {
 		mc.PerDay = disk * 24

@@ -100,7 +100,7 @@ func TestRunAutoStopEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	r.RunAutoStop(ctx)
-	if err := r.SetAutoStop(nil, r.keep); err != nil {
+	if err := r.SetAutoStop(nil, r.keep, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	r.RunAutoStop(t.Context()) // nothing to watch

@@ -200,7 +200,8 @@ The monitor can stop machines on which nothing runs, without asking. It does so 
 ```
 
 - A missing, broken or old file means that it isn't known, and so the machine stays on. The page says so.
-- The idle time counts anew after every "busy", after a start of the machine and after a restart of the monitor.
+- The monitor looks at the file once a minute. Your program should say "busy" also for a job that ended less than two minutes ago, or short jobs can be missed.
+- The idle time counts anew after every "busy" that it sees, after a start of the machine and after a restart of the monitor.
 - **Keep on** on the page holds a machine for 4 or 12 hours. Press it when you work on the machine yourself: unless your program reports that, nothing else does.
 - The system is asked to shut down, as with the **Stop** button. Work that begins in the last minute may be cut off.
 - It never starts, creates, resizes or deletes anything, and never stops the machine it runs on. The action log says "by itself" and why.

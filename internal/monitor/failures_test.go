@@ -99,3 +99,47 @@ func TestProbeDesktop(t *testing.T) {
 		t.Error("the open port isn't seen")
 	}
 }
+
+// A short failure doesn't make the sum incomplete for good: the time is
+// charged when the price is known again.
+func TestPriceMissingForAWhile(t *testing.T) {
+	r := newRig(t)
+	r.step(0, "RUNNING")
+	r.f.diskErr = errors.New("down")
+	if m := r.step(12*time.Hour, "RUNNING"); m.CostComplete || r.Snapshot().SpentComplete || m.Cost != 0 {
+		t.Errorf("without a price: %+v", m)
+	}
+	r.restart()
+	r.f.diskErr = nil
+	if m := r.step(12*time.Hour, "RUNNING"); !m.CostComplete || !r.Snapshot().SpentComplete || !near(m.Cost, 6.99) {
+		t.Errorf("known again: %+v", m)
+	}
+	// Deleted before the price came back: nobody knows.
+	r.f.diskErr = errors.New("down")
+	r.step(time.Minute, "RUNNING")
+	if m := r.step(time.Minute, "TERMINATED"); m.CostComplete || r.Snapshot().SpentComplete {
+		t.Errorf("deleted: %+v", m)
+	}
+}
+
+// The monitor was off while the machine changed: it can't know the cost.
+func TestChangedWhileOff(t *testing.T) {
+	for _, c := range []struct {
+		from, to string
+		off      time.Duration
+		complete bool
+	}{
+		{"RUNNING", "STOPPED", time.Minute, true},
+		{"RUNNING", "STOPPED", 72 * time.Hour, false},
+		{"STOPPED", "RUNNING", 72 * time.Hour, false},
+		{"STOPPED", "TERMINATED", 72 * time.Hour, false},
+		{"STOPPED", "STOPPED", 72 * time.Hour, true},
+		{"TERMINATED", "TERMINATED", 72 * time.Hour, true},
+	} {
+		r := newRig(t)
+		r.step(0, c.from)
+		if m := r.step(c.off, c.to); m.CostComplete != c.complete || r.Snapshot().SpentComplete != c.complete {
+			t.Errorf("%s to %s in %v: %+v", c.from, c.to, c.off, m)
+		}
+	}
+}

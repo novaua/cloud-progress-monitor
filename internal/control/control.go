@@ -100,6 +100,7 @@ type Control struct {
 	autoStates map[string]autoState // by the machine's name; guarded by mu, as kept
 	kept       map[string]time.Time // by the machine's Key: stays on until then
 	keepFile   string
+	listOld    time.Duration
 }
 
 // New makes a Control. self returns the ID of the machine this program runs
@@ -300,7 +301,13 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 		return *op, op.result
 	}
 	if !op.result.Unknown { // a repeat was allowed the first time
+		before := c.now()
 		c.mon.Poll(ctx)
+		if op.auto != "" {
+			if err := c.stillDue(op, before); err != nil {
+				return *op, c.finish(op, Result{Text: err.Error()})
+			}
+		}
 		if err := c.allowed(ctx, op); err != nil {
 			return *op, c.finish(op, Result{Text: err.Error()})
 		}
