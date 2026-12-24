@@ -18,27 +18,35 @@ import (
 type fake struct {
 	instances         []oci.Instance
 	listErr, imageErr error
+	netErr, vnicErr   error
+	diskErr, sizeErr  error
 }
 
 func (f *fake) Instances(context.Context, string) ([]oci.Instance, error) {
 	return f.instances, f.listErr
 }
 func (f *fake) VNICAttachments(context.Context, string) ([]oci.VNICAttachment, error) {
+	if f.netErr != nil {
+		return nil, f.netErr
+	}
 	return []oci.VNICAttachment{{InstanceID: "win", VNICID: "v1", State: "ATTACHED"}, {InstanceID: "win", VNICID: "v2", State: "ATTACHED"},
 		{InstanceID: "win", VNICID: "v3", State: "DETACHED"}}, nil
 }
 func (f *fake) VNIC(_ context.Context, id string) (oci.VNIC, error) {
-	return oci.VNIC{PrivateIP: "10.0.0." + id[1:], Primary: id == "v1"}, nil
+	return oci.VNIC{PrivateIP: "10.0.0." + id[1:], Primary: id == "v1"}, f.vnicErr
 }
 func (f *fake) Image(context.Context, string) (oci.Image, error) {
 	return oci.Image{OS: "Windows", OSVersion: "Server 2025 Standard"}, f.imageErr
 }
 func (f *fake) BootVolumeAttachments(context.Context, string, string) ([]oci.BootVolumeAttachment, error) {
+	if f.diskErr != nil {
+		return nil, f.diskErr
+	}
 	return []oci.BootVolumeAttachment{{InstanceID: "win", BootVolumeID: "b", State: "ATTACHED"},
 		{InstanceID: "odd", BootVolumeID: "b", State: "ATTACHED"}}, nil
 }
 func (f *fake) BootVolume(context.Context, string) (oci.BootVolume, error) {
-	return oci.BootVolume{SizeGB: 256, VPUPerGB: 10}, nil
+	return oci.BootVolume{SizeGB: 256, VPUPerGB: 10}, f.sizeErr
 }
 
 func instance(id, shape, state string) oci.Instance {

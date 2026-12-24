@@ -22,7 +22,7 @@ go test ./...
 
 On a machine with 1 GB of RAM, use `GOFLAGS=-p=1`. The first build takes some minutes.
 
-GitHub runs the tests, `.github/checks.sh` (format, vet, no dependencies, no keys or account IDs in any commit, the program starts) and `govulncheck` on every push. It installs nothing anywhere.
+GitHub runs the tests, which must cover at least 90% of the statements (`.github/coverage.sh`), `.github/checks.sh` (format, vet, no dependencies, no keys or account IDs in any commit, the program starts) and `govulncheck` on every push. It installs nothing anywhere.
 
 ## Set up
 
