@@ -1,4 +1,4 @@
-// Package control creates, starts, stops and deletes machines. Every change is
+// Package control creates, starts, stops, resizes and deletes machines. Every change is
 // prepared first, shown to the user with its price, and then sent once.
 package control
 
@@ -29,6 +29,7 @@ import (
 type API interface {
 	Start(ctx context.Context, id, retryToken string) (oci.Instance, error)
 	Stop(ctx context.Context, id, retryToken string) (oci.Instance, error)
+	Resize(ctx context.Context, id string, ocpus, memoryGB int, retryToken string) (oci.Instance, error)
 	Launch(ctx context.Context, l oci.Launch, retryToken string) (oci.Instance, error)
 	Terminate(ctx context.Context, id string, keepBootVolume bool) error
 	InitialCredentials(ctx context.Context, id string) (oci.Credentials, error)
@@ -47,12 +48,13 @@ const (
 // Op is a prepared change. The page shows it, and Run sends exactly it.
 type Op struct {
 	Token  string // also Oracle's retry token
-	Kind   string // start, stop, create or delete
+	Kind   string // start, stop, create, resize or delete
 	Name   string
 	Before float64 // USD per 24 h of all machines
 	After  float64
 	Create *Estimate
 	Delete *Deletion
+	Resize *Resizing
 
 	made     time.Time
 	id       string // all but create
@@ -90,13 +92,14 @@ type Control struct {
 	mu       sync.Mutex
 	ops      map[string]*Op
 	reserved map[string]reservation // by the Op's token
+	sizes    map[string]size        // by the machine's ID
 }
 
 // New makes a Control. self returns the ID of the machine this program runs
 // on, or "" when it isn't one of Oracle's.
 func New(api API, mon *monitor.Monitor, compartment string, maxPerDay float64, self func(context.Context) (string, error), logFile string, log *slog.Logger) *Control {
 	return &Control{api: api, mon: mon, compartment: compartment, maxPerDay: maxPerDay, self: self, logFile: logFile, log: log,
-		now: time.Now, ops: map[string]*Op{}, reserved: map[string]reservation{}}
+		now: time.Now, ops: map[string]*Op{}, reserved: map[string]reservation{}, sizes: map[string]size{}}
 }
 
 // MaxPerDay is the highest price per 24 h of all machines together.
@@ -235,6 +238,9 @@ func (c *Control) allowed(ctx context.Context, op *Op) error {
 		if m.State != "STOPPED" {
 			return fmt.Errorf("%s can't be started: it is %s.", m.Name, m.State)
 		}
+		if err := c.settled(m); err != nil {
+			return err
+		}
 		if !m.PriceKnown {
 			return fmt.Errorf("The price of %s isn't known, so the cost limit can't be checked. Nothing was changed.", m.Name)
 		}
@@ -257,6 +263,8 @@ func (c *Control) allowed(ctx context.Context, op *Op) error {
 		return nil
 	case "delete":
 		return c.deletable(ctx, op, m)
+	case "resize":
+		return c.resizable(op, m)
 	}
 	return errors.New("unknown action")
 }
@@ -297,6 +305,9 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 		}
 		c.reserve(op.Token, reservation{id: op.id, perDay: full, until: c.now().Add(reserveTime)})
 	}
+	if op.Kind == "resize" {
+		c.expectSize(op)
+	}
 	c.record(op, "sending", "")
 	var inst oci.Instance
 	var err error
@@ -309,6 +320,8 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 		inst, err = c.api.Launch(ctx, op.launch, op.Token)
 	case "delete":
 		err = c.terminate(ctx, op)
+	case "resize":
+		inst, err = c.api.Resize(ctx, op.id, op.Resize.OCPUs, op.Resize.MemoryGB, op.Token)
 	}
 	var refused *oci.APIError
 	switch {
@@ -328,9 +341,13 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 			"start":  "Oracle is starting " + op.Name + ".",
 			"stop":   op.Name + " is shutting down. If it takes more than 15 minutes, Oracle cuts the power.",
 			"create": "Oracle is creating " + op.Name + ".",
+			"resize": "Oracle is resizing " + op.Name + ". It stays stopped: start it when you need it.",
 		}[op.Kind]})
 	case errors.As(err, &refused) && refused.Status >= 300 && refused.Status < 500 && refused.Status != http.StatusTooManyRequests && refused.Status != http.StatusRequestTimeout:
 		c.reserve(op.Token, reservation{})
+		if op.Kind == "resize" {
+			c.forgetSize(op.id)
+		}
 		c.finish(op, Result{Text: "Oracle refused it: " + refused.Code + ": " + refused.Message})
 	default:
 		op.result = Result{Unknown: true, Text: "There was no clear answer (" + err.Error() + "). The change may have been made. Trying again is safe: it can't happen twice."}
@@ -371,6 +388,9 @@ func (c *Control) finish(op *Op, r Result) Result {
 			if op.Delete.KeepDisk {
 				detail = "disk kept"
 			}
+		}
+		if op.Resize != nil {
+			detail = op.Resize.String()
 		}
 		c.record(op, "done", detail)
 	} else {
@@ -502,6 +522,20 @@ type Estimate struct {
 // Windows computer names have at most 15 characters.
 var machineName = regexp.MustCompile(`^[A-Za-z]([A-Za-z0-9-]{0,13}[A-Za-z0-9])?$`)
 
+const maxMemory = 1024 // GB
+
+var errMemory = errors.New("Memory must be from 1 to 64 GB per OCPU.")
+
+func memoryFits(ocpus, memoryGB int) bool { return memoryGB >= ocpus && memoryGB <= 64*ocpus }
+
+func whole(what, s string, low, high int) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < low || n > high {
+		return 0, fmt.Errorf("%s must be a whole number from %d to %d.", what, low, high)
+	}
+	return n, nil
+}
+
 // PrepareCreate checks the form. The errors are for the person who typed it.
 func (c *Control) PrepareCreate(ctx context.Context, f Form) (*Op, []string) {
 	var bad []string
@@ -514,9 +548,9 @@ func (c *Control) PrepareCreate(ctx context.Context, f Form) (*Op, []string) {
 		fail("Choose a system.")
 	}
 	number := func(what, s string, low, high int) int {
-		n, err := strconv.Atoi(strings.TrimSpace(s))
-		if err != nil || n < low || n > high {
-			fail("%s must be a whole number from %d to %d.", what, low, high)
+		n, err := whole(what, s, low, high)
+		if err != nil {
+			bad = append(bad, err.Error())
 		}
 		return n
 	}
@@ -526,10 +560,10 @@ func (c *Control) PrepareCreate(ctx context.Context, f Form) (*Op, []string) {
 	} else {
 		ocpus = number("OCPUs", f.OCPUs, 1, Shapes[shape].MaxOCPU)
 	}
-	memory := number("Memory", f.MemoryGB, 1, 1024)
+	memory := number("Memory", f.MemoryGB, 1, maxMemory)
 	disk := number("Disk", f.DiskGB, 50, 32768)
-	if len(bad) == 0 && (memory < ocpus || memory > 64*ocpus) {
-		fail("Memory must be from 1 to 64 GB per OCPU.")
+	if len(bad) == 0 && !memoryFits(ocpus, memory) {
+		bad = append(bad, errMemory.Error())
 	}
 	if len(bad) > 0 {
 		return nil, bad

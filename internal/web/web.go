@@ -82,6 +82,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /create", s.need(s.createCheck))
 	mux.HandleFunc("GET /delete", s.need(s.deleteForm))
 	mux.HandleFunc("POST /delete", s.need(s.deleteCheck))
+	mux.HandleFunc("GET /resize", s.need(s.resizeForm))
+	mux.HandleFunc("POST /resize", s.need(s.resizeCheck))
 	mux.HandleFunc("GET /project", s.need(s.project))
 	mux.HandleFunc("GET /desktop", s.need(s.desktop))
 	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))

@@ -1,9 +1,9 @@
 # Cloud progress monitor
 
-A tiny control panel for the machines of an Oracle Cloud account: see them with their state, hours and estimated cost, start and stop them, create new ones with the price shown first, and get what a Remote Desktop login needs. One Go binary without dependencies, made to run on the smallest instance.
+A tiny control panel for the machines of an Oracle Cloud account: see them with their state, hours and estimated cost, start, stop and resize them, create new ones with the price shown first, and get what a Remote Desktop login needs. One Go binary without dependencies, made to run on the smallest instance.
 
 - **Asks first.** Every change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
-- **A cost limit** (`maxPerDay`): it doesn't start or create anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
+- **A cost limit** (`maxPerDay`): it doesn't start, create or enlarge anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
 - **Never stops or deletes the machine it runs on.** Deleting another one needs its name typed and a choice about its disk.
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
@@ -99,6 +99,17 @@ If it doesn't work:
 | Oracle refused it: LimitExceeded or QuotaExceeded | Choose a smaller size or the other processor type, or ask Oracle for a higher limit |
 | Out of host capacity | Oracle has no room now: try later, or the other processor type |
 | The price or the cost limit can't be checked | Wait until the machine list can be read again |
+
+## Resize a machine
+
+Choose **Resize…** beside a stopped machine, type the new number of OCPUs and the memory, and check the price. After you confirm, Oracle changes the size; the disk, addresses and programs stay as they are. The machine stays stopped until you start it.
+
+- Only a stopped machine can be resized: a running one would be restarted. Oracle is asked to refuse if it runs after all.
+- A bigger size is refused if all machines, with this one running, would then cost more than `maxPerDay`.
+- Only the processor types of the create page can be resized.
+- Right after the change, a start may be refused for a minute, until Oracle's list shows the new size and so the right price.
+
+This has been tried with a simulated account only.
 
 ## Delete a machine
 

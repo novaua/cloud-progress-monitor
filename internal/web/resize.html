@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="narrow">
+<p><a href="/">Back to the machines</a></p>
+<h1>Resize {{.Op.Name}}</h1>
+{{with .Err}}<p class="note bad" role="alert">{{.}}</p>{{end}}
+{{with .Op.Resize}}<p>It has {{num .OldOCPUs}} OCPU and {{num .OldGB}} GB now, and costs {{usd .OldRunning}} per 24 h while it runs. Its disk, addresses and programs stay as they are.</p>
+<form method="post" action="/resize" class="fields">
+<input type="hidden" name="machine" value="{{.Key}}">
+<div class="row">
+<label>OCPUs (2 threads each) <input name="ocpus" type="number" min="1" max="{{.MaxOCPU}}" value="{{or $.OCPUs (num .OldOCPUs)}}" required></label>
+<label>Memory, GB <input name="memory" type="number" min="1" value="{{or $.Memory (num .OldGB)}}" required></label>
+</div>
+<small>1 to 64 GB per OCPU. The Windows license is charged per OCPU.</small>
+<button>Check the price</button>
+</form>{{end}}
+</main>
+</body>
+</html>

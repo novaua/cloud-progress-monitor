@@ -97,6 +97,20 @@ func (c *Client) Stop(ctx context.Context, id, retryToken string) (Instance, err
 	return c.action(ctx, id, "SOFTSTOP", retryToken)
 }
 
+// Resize gives a stopped instance of a flexible shape another size. It stays
+// stopped. If it runs after all, Oracle refuses instead of restarting it.
+func (c *Client) Resize(ctx context.Context, id string, ocpus, memoryGB int, retryToken string) (i Instance, err error) {
+	body, err := json.Marshal(map[string]any{
+		"shapeConfig":               map[string]int{"ocpus": ocpus, "memoryInGBs": memoryGB},
+		"updateOperationConstraint": "AVOID_DOWNTIME",
+	})
+	if err != nil {
+		return i, err
+	}
+	_, err = c.do(ctx, http.MethodPut, c.base+"/instances/"+url.PathEscape(id), body, retryToken, &i)
+	return i, err
+}
+
 // Terminate deletes an instance for good. Data volumes are always kept.
 func (c *Client) Terminate(ctx context.Context, id string, keepBootVolume bool) error {
 	q := url.Values{"preserveBootVolume": {strconv.FormatBool(keepBootVolume)}, "preserveDataVolumesCreatedAtLaunch": {"true"}}

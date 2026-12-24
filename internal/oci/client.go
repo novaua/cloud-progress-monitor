@@ -64,14 +64,14 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("Oracle API: %d %s: %s", e.Status, e.Code, e.Message)
 }
 
-// sign adds the headers of OCI's request signature, version 1. A POST signs
-// its body too, also an empty one.
+// sign adds the headers of OCI's request signature, version 1. A POST or
+// PUT signs its body too, also an empty one.
 func (c *Client) sign(r *http.Request, body []byte) error {
 	date := c.now().UTC().Format(http.TimeFormat)
 	r.Header.Set("Date", date)
 	names := "date (request-target) host"
 	text := "date: " + date + "\n(request-target): " + strings.ToLower(r.Method) + " " + r.URL.RequestURI() + "\nhost: " + r.URL.Host
-	if r.Method == http.MethodPost {
+	if r.Method == http.MethodPost || r.Method == http.MethodPut {
 		h := sha256.Sum256(body)
 		digest := base64.StdEncoding.EncodeToString(h[:])
 		r.Header.Set("Content-Type", "application/json")

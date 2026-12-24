@@ -11,11 +11,18 @@
 {{else}}<h1>{{template "verb" .Op}} {{.Op.Name}}{{with .Op.Delete}}{{if not .KeepDisk}} and its disk{{end}}{{end}}?</h1>
 {{if eq .Op.Kind "stop"}}<p>Its system is asked to shut down. Unsaved work in open programs may be lost, and Oracle cuts the power after 15 minutes. The disk stays and still costs money.</p>{{end}}
 {{with .Op.Delete}}<p class="note bad">This can't be undone.{{if .KeepDisk}} The disk is kept and goes on costing {{if .DiskKnown}}{{usd .DiskPerDay}} per 24 h{{else}}money{{end}}, which isn't counted below.{{else}} Everything on the disk is lost.{{end}}</p>{{end}}
-{{if or .Op.Before .Op.After}}<p>All machines together, per 24 h: {{usd .Op.Before}} now, <strong>{{usd .Op.After}}</strong> after it.</p>{{end}}
+{{with .Op.Resize}}<dl>
+<dt>Size</dt><dd>{{num .OldOCPUs}} OCPU, {{num .OldGB}} GB now, <strong>{{.OCPUs}} OCPU, {{.MemoryGB}} GB</strong> after it</dd>
+<dt>Running</dt><dd>{{usd .OldRunning}} per 24 h now, <strong>{{usd .Running}} per 24 h</strong> after it</dd>
+<dt>Stopped</dt><dd>{{usd .Stopped}} per 24 h, as now</dd>
+<dt>All machines</dt><dd>{{usd .AllRunning}} per 24 h when {{$.Op.Name}} runs too</dd>
+</dl>
+<p>Its disk and addresses stay the same. It stays stopped until you start it.</p>
+{{else}}{{if or .Op.Before .Op.After}}<p>All machines together, per 24 h: {{usd .Op.Before}} now, <strong>{{usd .Op.After}}</strong> after it.</p>{{end}}{{end}}
 <form method="post" action="/run" class="actions"><input type="hidden" name="op" value="{{.Op.Token}}"><button class="go">{{template "verb" .Op}} {{.Op.Name}}{{with .Op.Delete}}{{if not .KeepDisk}} and its disk{{end}}{{end}}</button> <a href="/">Cancel</a></form>
 {{end}}
 <p><a href="/">Back to the machines</a></p>
 </main>
 </body>
 </html>
-{{define "verb"}}{{if eq .Kind "start"}}Start{{else if eq .Kind "stop"}}Stop{{else}}Delete{{end}}{{end}}
+{{define "verb"}}{{if eq .Kind "start"}}Start{{else if eq .Kind "stop"}}Stop{{else if eq .Kind "resize"}}Resize{{else}}Delete{{end}}{{end}}

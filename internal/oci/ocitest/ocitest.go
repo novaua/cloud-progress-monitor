@@ -39,16 +39,18 @@ type Server struct {
 	done      map[string]oci.Instance // by retry token
 	changes   []string                // made, not asked for
 	launched  []oci.Launch
+	sizes     map[string][2]float64 // new ones that the list doesn't show yet
 
 	Refuse     int  // answer changes with this status
 	LoseAnswer bool // make the next change, but cut the connection
 	Hide       bool // new machines aren't listed yet
+	HideSize   bool // new sizes aren't listed yet
 	ListFails  bool
 	NoPassword bool // the initial password isn't there yet
 }
 
 func New(t testing.TB) *Server {
-	s := &Server{t: t, disks: map[string]oci.BootVolume{}, done: map[string]oci.Instance{}}
+	s := &Server{t: t, disks: map[string]oci.BootVolume{}, done: map[string]oci.Instance{}, sizes: map[string][2]float64{}}
 	h := httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(h.Close)
 	s.Client = oci.NewClient(&oci.Config{User: "u", Tenancy: "root", Fingerprint: "f", Region: "xx-test-1", Key: key()})
@@ -117,7 +119,7 @@ var auth = regexp.MustCompile(`headers="([^"]+)",signature="([^"]+)"$`)
 
 func (s *Server) signed(r *http.Request, body []byte) bool {
 	want := "date (request-target) host"
-	if r.Method == "POST" {
+	if r.Method == "POST" || r.Method == "PUT" {
 		want += " x-content-sha256 content-type content-length"
 		h := sha256.Sum256(body)
 		if r.Header.Get("X-Content-Sha256") != base64.StdEncoding.EncodeToString(h[:]) || r.Header.Get("Content-Length") == "" {
@@ -204,6 +206,49 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		answer(200, inst)
 		return
 	}
+	if r.Method == "PUT" {
+		var d struct {
+			ShapeConfig struct {
+				OCPUs    float64 `json:"ocpus"`
+				MemoryGB float64 `json:"memoryInGBs"`
+			} `json:"shapeConfig"`
+			Constraint string `json:"updateOperationConstraint"`
+		}
+		token := r.Header.Get("Opc-Retry-Token")
+		if err := json.Unmarshal(body, &d); err != nil || token == "" || d.Constraint != "AVOID_DOWNTIME" || d.ShapeConfig.OCPUs < 1 {
+			s.t.Errorf("a wrong update: %s, retry token %q", body, token)
+		}
+		if s.Refuse != 0 {
+			answer(s.Refuse, problem{"LimitExceeded", "no room"})
+			return
+		}
+		inst, repeated := s.done[token]
+		for n := range s.instances {
+			i := &s.instances[n]
+			if repeated || i.ID != id || r.URL.Path != "/instances/"+id {
+				continue
+			}
+			if i.State != "STOPPED" {
+				answer(409, problem{"IncorrectState", "it needs a restart"})
+				return
+			}
+			s.sizes[id] = [2]float64{d.ShapeConfig.OCPUs, d.ShapeConfig.MemoryGB}
+			inst = *i
+			inst.ShapeConfig = d.ShapeConfig
+			s.done[token] = inst
+			s.changes = append(s.changes, fmt.Sprintf("RESIZE %s to %g OCPU, %g GB", i.Name, d.ShapeConfig.OCPUs, d.ShapeConfig.MemoryGB))
+		}
+		if inst.ID == "" {
+			answer(404, problem{"NotAuthorizedOrNotFound", "no such instance"})
+			return
+		}
+		if s.LoseAnswer {
+			s.LoseAnswer = false
+			panic(http.ErrAbortHandler)
+		}
+		answer(200, inst)
+		return
+	}
 	if r.Method == "DELETE" {
 		q := r.URL.Query()
 		if q.Get("preserveDataVolumesCreatedAtLaunch") != "true" {
@@ -245,6 +290,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := []oci.Instance{}
+		for n := range s.instances {
+			i := &s.instances[n]
+			if z, ok := s.sizes[i.ID]; ok && !s.HideSize {
+				i.ShapeConfig.OCPUs, i.ShapeConfig.MemoryGB = z[0], z[1]
+				delete(s.sizes, i.ID)
+			}
+		}
 		for _, i := range s.instances {
 			if !s.Hide || i.State != "PROVISIONING" {
 				out = append(out, i)
