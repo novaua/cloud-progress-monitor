@@ -52,6 +52,7 @@ type config struct {
 	PasswordFile string          `json:"passwordFile"`
 	ActionLog    string          `json:"actionLog"`
 	MaxPerDay    float64         `json:"maxPerDay"`
+	Budget       *monitor.Budget `json:"budget"`
 	ThisInstance string          `json:"thisInstance"`
 	SSHHost      string          `json:"sshHost"`
 	Prices       *monitor.Prices `json:"prices"`
@@ -93,6 +94,11 @@ func loadConfig(file string) (*config, error) {
 	}
 	if c.MaxPerDay < 0 {
 		return nil, fmt.Errorf("%s: maxPerDay must not be negative", file)
+	}
+	if c.Budget != nil {
+		if err := c.Budget.Check(); err != nil {
+			return nil, fmt.Errorf("%s: %w", file, err)
+		}
 	}
 	for _, p := range []struct {
 		name  string
@@ -177,7 +183,7 @@ func serve(c *config) error {
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
 	watched := func() []projects.Status { return projects.Read(c.ProjectsDir, c.Projects) }
-	h, err := web.New(string(hash), c.SSHHost, m.Snapshot, watched, ctl, 3*every, log)
+	h, err := web.New(string(hash), c.SSHHost, c.Budget, m.Snapshot, watched, ctl, 3*every, log)
 	if err != nil {
 		return err
 	}

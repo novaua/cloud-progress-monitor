@@ -14,6 +14,11 @@
 {{if .Updated.IsZero}}{{if not .Err}}<p>Waiting for the first answer from Oracle.</p>{{end}}
 {{else}}
 <p class="sum"><strong>{{usd .PerDay}}</strong> per 24 h as it stands now, of at most {{usd .Max}}{{if not .Exact}}, without machines of unknown price{{end}}. Updated {{ago .Updated}} ago.</p>
+{{with .Budget}}<p class="sum"><strong>{{if not .Complete}}at least {{end}}{{usd .Used}}</strong> used of {{usd .Total}} in total, {{usd .Left}} left{{if and .HasDays .Left}}: {{if .Days}}about {{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}{{else}}less than a day{{end}} as it stands now{{end}}. <progress value="{{.Used}}" max="{{.Total}}"></progress>{{if .UsedBefore}}<small>{{usd .UsedBefore}} of it was used before this monitor counted.</small>{{end}}</p>
+{{if eq .Level "over"}}<p class="note bad" role="alert">The budget of {{usd .Total}} is used up. Nothing is stopped by itself: stop the machines, and delete what you don't need with its disk, because disks go on costing money.</p>
+{{else if eq .Level "finish"}}<p class="note bad" role="alert">Over {{usd .FinishAt}} of the budget is used: start nothing new, and finish what is open.</p>
+{{else if eq .Level "warn"}}<p class="note busy" role="alert">Over {{usd .WarnAt}} of the budget is used.</p>{{end}}
+{{if not .Complete}}<p class="note busy">Some costs aren't known, so more of the budget may be used. Compare it with Oracle's bill.</p>{{end}}{{end}}
 {{if .Machines}}
 <div class="scroll"><table class="machines">
 <thead><tr><th>Machine</th><th>State</th><th>Size</th><th>Private IP</th><th>Running</th><th class="n">Per 24 h</th><th class="n">Cost so far</th><th></th></tr></thead>

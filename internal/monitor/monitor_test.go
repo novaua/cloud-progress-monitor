@@ -164,7 +164,7 @@ func TestStateFile(t *testing.T) {
 	r.f.instances = nil // gone from the list, forgotten later
 	r.at = r.at.Add(forget + time.Hour)
 	r.Poll(t.Context())
-	if len(r.usage) != 0 {
+	if r.usage["win"] != nil {
 		t.Errorf("not forgotten: %v", r.usage)
 	}
 	os.WriteFile(r.file, []byte("{broken"), 0o600)

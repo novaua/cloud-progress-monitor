@@ -32,8 +32,13 @@ func TestLoadConfig(t *testing.T) {
 		c.Projects[0].Key != filepath.Join(filepath.Dir(file), "projects/a") || c.ProjectsDir != filepath.Join(filepath.Dir(file), "projects") {
 		t.Errorf("projects: %+v %v", c, err)
 	}
+	if c, err := load(`{` + paths + `,"budget":{"total":100,"warnAt":70,"finishAt":90}}`); err != nil || c.Budget.Total != 100 || c.Budget.UsedBefore != 0 {
+		t.Errorf("budget: %v", err)
+	}
 	for _, bad := range []string{`{}`, `{` + paths + `,"listen":"0.0.0.0:8780"}`, `{` + paths + `,"listen":":8780"}`,
 		`{` + paths + `,"pollSeconds":1}`, `{` + paths + `,"typo":1}`, `{` + paths + `,"sshHost":"-oProxyCommand=x"}`, `{` + paths + `,"sshHost":"a@b; x"}`, `{` + paths + `,"projects":[{"name":"a","url":"ext::x"}]}`,
+		`{` + paths + `,"budget":{"total":100}}`, `{` + paths + `,"budget":{"total":100,"warnAt":90,"finishAt":70}}`,
+		`{` + paths + `,"budget":{"total":100,"warnAt":70,"finishAt":90,"usedBefore":-1}}`,
 		`{` + paths + `} x`} {
 		if _, err := load(bad); err == nil {
 			t.Errorf("%s accepted", bad)

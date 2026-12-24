@@ -54,6 +54,9 @@ type Snapshot struct {
 	Updated  time.Time // zero before the first good poll
 	Err      string
 	Warnings []string // details that could not be read
+
+	Spent         float64 // USD, all machines ever seen, also deleted ones
+	SpentComplete bool    // false: it may be more
 }
 
 type usage struct {
@@ -70,7 +73,7 @@ type usage struct {
 const (
 	running    = "RUNNING"
 	terminated = "TERMINATED"
-	forget     = 30 * 24 * time.Hour // usage of an instance that is gone
+	forget     = 30 * 24 * time.Hour // an instance that is gone, but not its costs
 )
 
 type Monitor struct {
@@ -149,7 +152,8 @@ func (m *Monitor) Poll(ctx context.Context) {
 	defer m.polling.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	machines, warnings, err := m.read(ctx)
+	now := m.now()
+	machines, warnings, err := m.read(ctx, now)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
@@ -167,9 +171,10 @@ func (m *Monitor) Poll(ctx context.Context) {
 	if err := m.save(); err != nil {
 		warnings = append(warnings, "The state file can't be written: "+err.Error())
 	}
+	spent, complete := m.spent(now)
 	m.mu.Lock()
 	old := m.snap
-	m.snap = Snapshot{Machines: machines, Updated: m.now(), Warnings: warnings}
+	m.snap = Snapshot{Machines: machines, Updated: m.now(), Warnings: warnings, Spent: spent, SpentComplete: complete}
 	m.mu.Unlock()
 	if old.Err != "" {
 		m.log.Info("poll works again")
@@ -179,11 +184,10 @@ func (m *Monitor) Poll(ctx context.Context) {
 	}
 }
 
-func (m *Monitor) read(ctx context.Context) ([]Machine, []string, error) {
+func (m *Monitor) read(ctx context.Context, now time.Time) ([]Machine, []string, error) {
 	var out []Machine
 	var warnings []string
 	warn := func(what string, err error) { warnings = append(warnings, what+": "+err.Error()) }
-	now := m.now()
 	for _, comp := range m.compartments {
 		instances, err := m.api.Instances(ctx, comp)
 		if err != nil {
@@ -222,11 +226,7 @@ func (m *Monitor) read(ctx context.Context) ([]Machine, []string, error) {
 			out = append(out, mc)
 		}
 	}
-	for id, u := range m.usage {
-		if now.Sub(u.LastSeen) > forget {
-			delete(m.usage, id)
-		}
-	}
+	m.forgetOld(now)
 	slices.SortFunc(out, func(a, b Machine) int {
 		if d := order(a.State) - order(b.State); d != 0 {
 			return d

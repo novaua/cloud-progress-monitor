@@ -34,16 +34,18 @@ type server struct {
 	css   []byte
 
 	projects func() []projects.Status
-	sshHost  string // how the user's computer reaches this one; may be empty
+	budget   *monitor.Budget // nil: none
+	sshHost  string          // how the user's computer reaches this one; may be empty
 }
 
 // New makes the handler. Data older than stale is shown as old. sshHost is
-// for the tunnel command, and may be empty.
-func New(passwordHash, sshHost string, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+// for the tunnel command, and may be empty; budget may be nil.
+func New(passwordHash, sshHost string, budget *monitor.Budget, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
 	s, err := newServer(passwordHash, sshHost, snap, watched, ctl, stale, log)
 	if err != nil {
 		return nil, err
 	}
+	s.budget = budget
 	return s.handler(), nil
 }
 
@@ -133,6 +135,7 @@ type pageData struct {
 	Exact  bool // every machine's price is known
 	Max    float64
 	Recent []control.Entry
+	Budget *budgetData // nil: none
 
 	Projects []projectData
 }
@@ -153,6 +156,9 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 		} else {
 			d.Exact = false
 		}
+	}
+	if s.budget != nil {
+		d.Budget = newBudget(*s.budget, &d)
 	}
 	w.Header().Set("Refresh", "30")
 	s.render(w, http.StatusOK, "page.html", d)

@@ -4,6 +4,7 @@ A tiny control panel for the machines of an Oracle Cloud account: see them with 
 
 - **Asks first.** Every change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
 - **A cost limit** (`maxPerDay`): it doesn't start, create or enlarge anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
+- **A total budget** (`budget`), if you set one: the page shows what is used and left, and warns. It stops nothing.
 - **Never stops or deletes the machine it runs on.** Deleting another one needs its name typed and a choice about its disk.
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
@@ -176,6 +177,27 @@ priority: high     # optional
 ---
 ```
 
+## Total budget
+
+For a fixed sum that must last. Add it to `config.json`, then restart `cloudmon`:
+
+```json
+"budget": { "total": 100, "warnAt": 70, "finishAt": 90, "usedBefore": 0 }
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `total` | all that may be used, in USD |
+| `warnAt` | from here on the page warns |
+| `finishAt` | from here on it says to start nothing new |
+| `usedBefore` | what was used before the monitor first ran, from Oracle's bill |
+
+The page shows what is used, what is left, and how many days that lasts at the present cost per 24 h. Deleted machines stay in the sum.
+
+- **It only warns.** No machine is stopped or refused because of it, and it can't be seen without opening the page.
+- The sum is the same estimate as the costs in the list. Disks kept after deleting their machine, other volumes and tax are missing in it: compare it with Oracle's bill now and then, and leave some room.
+- "At least" means that some time had no known price, or a machine disappeared while the monitor was off.
+
 ## Settings
 
 `config.json`; relative paths start at its folder.
@@ -190,6 +212,7 @@ priority: high     # optional
 | `passwordFile` | the password's hash |
 | `actionLog` | every change and its result, one JSON object a line |
 | `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
+| `budget` | see [Total budget](#total-budget); none by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
 | `sshHost` | how your computer reaches this server, such as `user@server`, for the tunnel command; optional |
 | `projects`, `projectsDir` | see [Watch projects](#watch-projects); the folder is for clones and reports, `projects` beside `stateFile` by default |
