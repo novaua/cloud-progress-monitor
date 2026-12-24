@@ -191,7 +191,7 @@ func serve(c *config) error {
 	m.Probe = monitor.ProbeDesktop
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
-	if err := ctl.SetAutoStop(c.AutoStop, filepath.Join(filepath.Dir(c.StateFile), "keep.json")); err != nil {
+	if err := ctl.SetAutoStop(c.AutoStop, filepath.Join(filepath.Dir(c.StateFile), "keep.json"), every); err != nil {
 		return err
 	}
 	watched := func() []projects.Status { return projects.Read(c.ProjectsDir, c.Projects) }

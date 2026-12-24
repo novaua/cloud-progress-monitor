@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/novaua/cloud-progress-monitor/internal/monitor"
 	"github.com/novaua/cloud-progress-monitor/internal/oci/ocitest"
 )
 
@@ -30,7 +32,7 @@ func newAutoRig(t *testing.T) *autoRig {
 
 func (r *autoRig) order() {
 	r.t.Helper()
-	if err := r.SetAutoStop([]AutoStop{{Machine: "pc-1", After: 15, Activity: r.file}}, r.keep); err != nil {
+	if err := r.SetAutoStop([]AutoStop{{Machine: "pc-1", After: 15, Activity: r.file}}, r.keep, time.Minute); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -185,7 +187,7 @@ func TestKeepOn(t *testing.T) {
 	r.changes(stopped, stopped)
 
 	os.WriteFile(r.keep, []byte("{broken"), 0o600)
-	if r.SetAutoStop(nil, r.keep) == nil {
+	if r.SetAutoStop(nil, r.keep, time.Minute) == nil {
 		t.Error("a broken file was accepted")
 	}
 }
@@ -220,5 +222,88 @@ func TestAutoStopQuickRestart(t *testing.T) {
 	r.pass(14, idle)
 	r.changes()
 	r.pass(2, idle)
+	r.changes(stopped)
+}
+
+// What changes between the decision and the request counts.
+func TestAutoStopLastLook(t *testing.T) {
+	for name, change := range map[string]func(r *autoRig){
+		"kept on": func(r *autoRig) {
+			if err := r.KeepOn(Key(r.id), 4); err != nil {
+				r.t.Error(err)
+			}
+		},
+		"busy":        func(r *autoRig) { r.says(true, "")() },
+		"no report":   func(r *autoRig) { os.Remove(r.file) },
+		"no list":     func(r *autoRig) { r.sim.Set(func(s *ocitest.Server) { s.ListFails = true }) },
+		"second name": func(r *autoRig) { r.sim.Add("pc-1", "RUNNING", 1, 1, 50) },
+		"nothing":     func(r *autoRig) {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newAutoRig(t)
+			r.pass(15, r.says(false, "")) // 14 minutes idle
+			r.at = r.at.Add(time.Minute)
+			r.says(false, "")()
+			op := r.remember(&Op{Kind: "stop", Name: "pc-1", id: r.id, auto: "by itself"})
+			change(r)
+			_, res := r.Run(t.Context(), op.Token)
+			if name == "nothing" {
+				r.changes(stopped)
+				if err := r.KeepOn(Key(r.id), 4); err == nil {
+					t.Error("kept on, although it is being stopped")
+				}
+			} else if r.changes(); res.OK {
+				t.Error(res)
+			}
+		})
+	}
+}
+
+// The page says why a machine isn't stopped, and the log only once.
+func TestAutoStopProblems(t *testing.T) {
+	problem := func(r *autoRig, want string) {
+		r.t.Helper()
+		m, _ := r.machine(func(m monitor.Machine) bool { return m.ID == r.id })
+		if a, ok := r.AutoStatus(m); !ok || !strings.Contains(a.Problem, want) {
+			r.t.Errorf("%+v %v, want %q", a, ok, want)
+		}
+	}
+	r := newAutoRig(t)
+	r.self = r.id
+	r.pass(60, r.says(false, ""))
+	problem(r, "runs on that machine")
+	if l := r.Recent(50); len(l) != 1 || l[0].Result != "refused" {
+		t.Errorf("log %+v", l)
+	}
+	r = newAutoRig(t)
+	r.sim.Add("pc-1", "RUNNING", 1, 1, 50)
+	r.pass(1, r.says(false, ""))
+	problem(r, "exactly one machine")
+	r = newAutoRig(t)
+	r.pass(1, r.says(false, ""))
+	r.sim.Set(func(s *ocitest.Server) { s.ListFails = true })
+	r.pass(1, r.says(false, ""))
+	problem(r, "list of machines")
+
+	r = newAutoRig(t)
+	if err := syscall.Mkfifo(r.file, 0o600); err != nil {
+		t.Skip(err)
+	}
+	r.pass(1, func() {}) // it doesn't hang
+	problem(r, "ordinary file")
+}
+
+// Oracle's list is read rarely: it still works.
+func TestAutoStopSlowPolls(t *testing.T) {
+	r := newAutoRig(t)
+	if err := r.SetAutoStop(r.auto, r.keep, 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	r.mon.Poll(t.Context())
+	for range 16 {
+		r.at = r.at.Add(time.Minute)
+		r.says(false, "")()
+		r.CheckAutoStop(t.Context())
+	}
 	r.changes(stopped)
 }

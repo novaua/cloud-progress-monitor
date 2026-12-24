@@ -96,6 +96,9 @@ func TestErrors(t *testing.T) {
 	if _, err := c.Instances(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), "too many pages") {
 		t.Errorf("endless pages: %v", err)
 	}
+	if _, _, err := c.LatestImage(t.Context(), "x", "Windows", "1", "W", "S"); err == nil {
+		t.Error("a list of images that can't be read was accepted")
+	}
 	c.base = "http://127.0.0.1:1"
 	if _, err := c.VNIC(t.Context(), "secret-id"); err == nil || strings.Contains(err.Error(), "secret-id") {
 		t.Errorf("unreachable: %v", err)

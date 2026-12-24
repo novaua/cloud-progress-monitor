@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -49,7 +50,7 @@ func ValidAutoStop(rules []AutoStop) error {
 const (
 	activityOld = 5 * time.Minute  // an older answer says nothing
 	autoRetry   = 10 * time.Minute // after a stop that didn't work
-	listOld     = 5 * time.Minute
+	listOld     = 5 * time.Minute  // or 3 polls, if that is longer
 )
 
 // activity is what another program writes about a machine, again and again.
@@ -65,6 +66,7 @@ type autoState struct {
 	why       string
 	problem   string // why it isn't known
 	tried     time.Time
+	refused   string // why the last stop wasn't sent
 }
 
 // AutoStatus is how a machine's automatic stop stands, for the page.
@@ -78,11 +80,13 @@ type AutoStatus struct {
 }
 
 // SetAutoStop sets the machines that may be stopped without a question. What
-// is kept on is remembered in keepFile. Call it before anything else.
-func (c *Control) SetAutoStop(rules []AutoStop, keepFile string) error {
+// is kept on is remembered in keepFile. The list of machines is read every so
+// often. Call it before anything else.
+func (c *Control) SetAutoStop(rules []AutoStop, keepFile string, every time.Duration) error {
 	if err := ValidAutoStop(rules); err != nil {
 		return err
 	}
+	c.listOld = max(listOld, 3*every)
 	c.auto, c.keepFile, c.kept, c.autoStates = rules, keepFile, map[string]time.Time{}, map[string]autoState{}
 	data, err := os.ReadFile(keepFile)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -120,18 +124,25 @@ func (c *Control) RunAutoStop(ctx context.Context) {
 // CheckAutoStop looks once, and stops what is due.
 func (c *Control) CheckAutoStop(ctx context.Context) {
 	s := c.mon.Snapshot()
-	listed := s.Err == "" && c.now().Sub(s.Updated) <= listOld
+	listed := s.Err == "" && c.now().Sub(s.Updated) <= c.listOld
 	for _, r := range c.auto {
 		m, one := only(s.Machines, r.Machine)
+		a, err := readActivity(r.Activity, c.now()) // not under the lock: a disk can be slow
 		c.mu.Lock()
 		st := c.autoStates[r.Machine]
 		if !listed || !one || m.State != "RUNNING" {
-			c.autoStates[r.Machine] = autoState{tried: st.tried}
+			next := autoState{tried: st.tried}
+			switch {
+			case !listed:
+				next.problem = "the list of machines can't be read"
+			case !one:
+				next.problem = "there isn't exactly one machine with this name"
+			}
+			c.autoStates[r.Machine] = next
 			c.mu.Unlock()
 			continue
 		}
 		now := c.now()
-		a, err := readActivity(r.Activity, now)
 		st.checked, st.why, st.problem = a.Checked, a.Why, ""
 		switch {
 		case err != nil:
@@ -150,7 +161,7 @@ func (c *Control) CheckAutoStop(ctx context.Context) {
 		}
 		c.mu.Unlock()
 		if due {
-			c.stopIdle(ctx, m, fmt.Sprintf("by itself, idle for %d min: %s", int(idle.Minutes()), cmp.Or(a.Why, "nothing runs")))
+			c.stopIdle(ctx, r, m, fmt.Sprintf("by itself, idle for %d min: %s", int(idle.Minutes()), cmp.Or(a.Why, "nothing runs")))
 		}
 	}
 }
@@ -172,16 +183,52 @@ func (c *Control) idleFor(m monitor.Machine, st autoState) time.Duration {
 	return max(0, st.checked.Sub(from))
 }
 
-func (c *Control) stopIdle(ctx context.Context, m monitor.Machine, why string) {
+func (c *Control) stopIdle(ctx context.Context, r AutoStop, m monitor.Machine, why string) {
 	// The end of the program must not cut off a change halfway.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
 	defer cancel()
 	op := &Op{Kind: "stop", Name: m.Name, id: m.ID, auto: why}
+	refused := ""
 	if err := c.allowed(ctx, op); err != nil {
-		c.record(op, "refused", why+". "+err.Error())
-		return
+		refused = err.Error()
+	} else {
+		c.Run(ctx, c.remember(op).Token)
 	}
-	c.Run(ctx, c.remember(op).Token)
+	c.mu.Lock()
+	st := c.autoStates[r.Machine]
+	news := refused != st.refused
+	st.refused = refused
+	c.autoStates[r.Machine] = st
+	c.mu.Unlock()
+	if refused != "" && news { // the page goes on showing it
+		c.record(op, "refused", why+". "+refused)
+	}
+}
+
+// stillDue checks an automatic stop once more, right before it is sent: with
+// the list read since then, a new look at the activity, and "Keep on".
+func (c *Control) stillDue(op *Op, since time.Time) error {
+	s := c.mon.Snapshot()
+	if s.Err != "" || s.Updated.Before(since) {
+		return errors.New("The list of machines can't be read. Nothing was changed.")
+	}
+	m, one := only(s.Machines, op.Name)
+	n := slices.IndexFunc(c.auto, func(r AutoStop) bool { return r.Machine == op.Name })
+	if !one || m.ID != op.id || n < 0 {
+		return errors.New("It isn't clear any more which machine is meant. Nothing was changed.")
+	}
+	a, err := readActivity(c.auto[n].Activity, c.now())
+	if err != nil {
+		return fmt.Errorf("Not stopped: %w.", err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := c.autoStates[op.Name]
+	st.checked = a.Checked
+	if *a.Busy || c.idleFor(m, st) < c.auto[n].after() {
+		return errors.New("Not stopped: it is in use again, or kept on.")
+	}
+	return nil
 }
 
 // only finds the machine with a name, if there is exactly one.
@@ -199,7 +246,14 @@ func only(list []monitor.Machine, name string) (found monitor.Machine, ok bool) 
 }
 
 func readActivity(file string, now time.Time) (a activity, err error) {
-	f, err := os.Open(file)
+	fi, err := os.Stat(file)
+	if err == nil && !fi.Mode().IsRegular() { // a pipe would block
+		return a, errors.New("its activity isn't in an ordinary file")
+	}
+	var f *os.File
+	if err == nil {
+		f, err = os.Open(file)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return a, errors.New("nothing reports its activity")
 	}
@@ -235,7 +289,7 @@ func (c *Control) AutoStatus(m monitor.Machine) (AutoStatus, bool) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		now, st := c.now(), c.autoStates[r.Machine]
-		a := AutoStatus{After: r.after(), Idle: !st.idleSince.IsZero(), For: c.idleFor(m, st), Why: st.why, Problem: st.problem}
+		a := AutoStatus{After: r.after(), Idle: !st.idleSince.IsZero(), For: c.idleFor(m, st), Why: st.why, Problem: cmp.Or(st.problem, st.refused)}
 		if k := c.kept[Key(m.ID)]; k.After(now) {
 			a.Kept = k
 		}
@@ -247,6 +301,9 @@ func (c *Control) AutoStatus(m monitor.Machine) (AutoStatus, bool) {
 // KeepOn keeps a machine from being stopped by itself for some hours; 0 ends
 // that.
 func (c *Control) KeepOn(key string, hours int) error {
+	// Not while a change is sent: what is promised here must hold.
+	c.acting.Lock()
+	defer c.acting.Unlock()
 	if hours < 0 || hours > 24 {
 		return errors.New("A machine can be kept on for 24 hours at most.")
 	}
