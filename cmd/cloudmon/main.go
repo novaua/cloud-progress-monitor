@@ -43,19 +43,20 @@ The config file defaults to /etc/cloudmon/config.json.
 `
 
 type config struct {
-	Listen       string          `json:"listen"`
-	OCIConfig    string          `json:"ociConfig"`
-	OCIProfile   string          `json:"ociProfile"`
-	Compartments []string        `json:"compartments"`
-	PollSeconds  int             `json:"pollSeconds"`
-	StateFile    string          `json:"stateFile"`
-	PasswordFile string          `json:"passwordFile"`
-	ActionLog    string          `json:"actionLog"`
-	MaxPerDay    float64         `json:"maxPerDay"`
-	Budget       *monitor.Budget `json:"budget"`
-	ThisInstance string          `json:"thisInstance"`
-	SSHHost      string          `json:"sshHost"`
-	Prices       *monitor.Prices `json:"prices"`
+	Listen       string             `json:"listen"`
+	OCIConfig    string             `json:"ociConfig"`
+	OCIProfile   string             `json:"ociProfile"`
+	Compartments []string           `json:"compartments"`
+	PollSeconds  int                `json:"pollSeconds"`
+	StateFile    string             `json:"stateFile"`
+	PasswordFile string             `json:"passwordFile"`
+	ActionLog    string             `json:"actionLog"`
+	MaxPerDay    float64            `json:"maxPerDay"`
+	Budget       *monitor.Budget    `json:"budget"`
+	AutoStop     []control.AutoStop `json:"autoStop"`
+	ThisInstance string             `json:"thisInstance"`
+	SSHHost      string             `json:"sshHost"`
+	Prices       *monitor.Prices    `json:"prices"`
 
 	Projects    []projects.Project `json:"projects"`
 	ProjectsDir string             `json:"projectsDir"` // clones and reports
@@ -98,6 +99,14 @@ func loadConfig(file string) (*config, error) {
 	if c.Budget != nil {
 		if err := c.Budget.Check(); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
+		}
+	}
+	if err := control.ValidAutoStop(c.AutoStop); err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	for i, a := range c.AutoStop {
+		if !filepath.IsAbs(a.Activity) {
+			c.AutoStop[i].Activity = filepath.Join(filepath.Dir(file), a.Activity)
 		}
 	}
 	for _, p := range []struct {
@@ -182,6 +191,9 @@ func serve(c *config) error {
 	m.Probe = monitor.ProbeDesktop
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
+	if err := ctl.SetAutoStop(c.AutoStop, filepath.Join(filepath.Dir(c.StateFile), "keep.json")); err != nil {
+		return err
+	}
 	watched := func() []projects.Status { return projects.Read(c.ProjectsDir, c.Projects) }
 	h, err := web.New(string(hash), c.SSHHost, c.Budget, m.Snapshot, watched, ctl, 3*every, log)
 	if err != nil {
@@ -195,6 +207,8 @@ func serve(c *config) error {
 	defer stop()
 	polled := make(chan struct{})
 	go func() { defer close(polled); m.Run(ctx, every) }()
+	stopping := make(chan struct{})
+	go func() { defer close(stopping); ctl.RunAutoStop(ctx) }()
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 20 * time.Second,
 		WriteTimeout: 2 * time.Minute, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	served := make(chan error, 1)
@@ -210,6 +224,7 @@ func serve(c *config) error {
 		err = srv.Shutdown(end)
 	}
 	<-polled
+	<-stopping
 	log.Info("stopped")
 	return err
 }

@@ -122,6 +122,9 @@ func New(api API, compartments []string, prices Prices, stateFile string, log *s
 	return m, nil
 }
 
+// SetClock is for tests of other packages. Call it before the first poll.
+func (m *Monitor) SetClock(now func() time.Time) { m.now = now }
+
 // Prices are the prices in use.
 func (m *Monitor) Prices() Prices { return m.prices }
 

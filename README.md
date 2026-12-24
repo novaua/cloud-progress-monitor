@@ -2,14 +2,14 @@
 
 A tiny control panel for the machines of an Oracle Cloud account: see them with their state, hours and estimated cost, start, stop and resize them, create new ones with the price shown first, and get what a Remote Desktop login needs. One Go binary without dependencies, made to run on the smallest instance.
 
-- **Asks first.** Every change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
+- **Asks first**, but for one exception that you set up yourself, [automatic stop](#automatic-stop). Every other change shows what it does to the cost per 24 h, and is sent once: a double click or a lost answer doesn't make two machines.
 - **A cost limit** (`maxPerDay`): it doesn't start, create or enlarge anything that takes all machines together over it. Machines started elsewhere aren't stopped by it.
 - **A total budget** (`budget`), if you set one: the page shows what is used and left, and warns. It stops nothing.
 - **Never stops or deletes the machine it runs on.** Deleting another one needs its name typed and a choice about its disk.
 - **Local only.** It listens on a loopback address and refuses any other. You reach it through SSH.
 - **Not an Oracle product**, and not connected with Oracle.
 
-So far it creates Windows Server machines only. Planned: the progress of setup tasks, automatic stop.
+So far it creates Windows Server machines only. Planned: the progress of setup tasks, automatic start.
 
 ## Build
 
@@ -177,6 +177,36 @@ priority: high     # optional
 ---
 ```
 
+## Automatic stop
+
+The monitor can stop machines on which nothing runs, without asking. It does so only for the machines that you name in `config.json`; restart `cloudmon` after a change:
+
+```json
+"autoStop": [
+  { "machine": "build-pc", "afterMinutes": 15, "activity": "/run/activity/build-pc.json" }
+]
+```
+
+| Setting | Meaning |
+| --- | --- |
+| `machine` | its name, as in the list |
+| `afterMinutes` | how long it must be idle, 5 to 1440 |
+| `activity` | a file that says whether something runs on the machine; the user `cloudmon` must be able to read it |
+
+**The monitor doesn't look into the machine.** A program of yours must write the activity file at least every 5 minutes, best to a temporary file that it then renames:
+
+```json
+{ "checked": "2026-12-24T12:00:00Z", "busy": false, "why": "no job is waiting" }
+```
+
+- A missing, broken or old file means that it isn't known, and so the machine stays on. The page says so.
+- The idle time counts anew after every "busy", after a start of the machine and after a restart of the monitor.
+- **Keep on** on the page holds a machine for 4 or 12 hours. Press it when you work on the machine yourself: unless your program reports that, nothing else does.
+- The system is asked to shut down, as with the **Stop** button. Work that begins in the last minute may be cut off.
+- It never starts, creates, resizes or deletes anything, and never stops the machine it runs on. The action log says "by itself" and why.
+
+This has been tried with a simulated account only.
+
 ## Total budget
 
 For a fixed sum that must last. Add it to `config.json`, then restart `cloudmon`:
@@ -212,6 +242,7 @@ The page shows what is used, what is left, and how many days that lasts at the p
 | `passwordFile` | the password's hash |
 | `actionLog` | every change and its result, one JSON object a line |
 | `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
+| `autoStop` | see [Automatic stop](#automatic-stop); none by default |
 | `budget` | see [Total budget](#total-budget); none by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
 | `sshHost` | how your computer reaches this server, such as `user@server`, for the tunnel command; optional |

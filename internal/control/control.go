@@ -1,5 +1,6 @@
 // Package control creates, starts, stops, resizes and deletes machines. Every change is
-// prepared first, shown to the user with its price, and then sent once.
+// prepared first, shown to the user with its price, and then sent once. The
+// one exception is AutoStop.
 package control
 
 import (
@@ -60,6 +61,7 @@ type Op struct {
 	id       string // all but create
 	launch   oci.Launch
 	adds     float64 // USD per 24 h
+	auto     string  // why the program sends it by itself; empty: a person did
 	finished bool
 	result   Result
 }
@@ -93,6 +95,11 @@ type Control struct {
 	ops      map[string]*Op
 	reserved map[string]reservation // by the Op's token
 	sizes    map[string]size        // by the machine's ID
+
+	auto       []AutoStop
+	autoStates map[string]autoState // by the machine's name; guarded by mu, as kept
+	kept       map[string]time.Time // by the machine's Key: stays on until then
+	keepFile   string
 }
 
 // New makes a Control. self returns the ID of the machine this program runs
@@ -308,7 +315,7 @@ func (c *Control) Run(ctx context.Context, token string) (Op, Result) {
 	if op.Kind == "resize" {
 		c.expectSize(op)
 	}
-	c.record(op, "sending", "")
+	c.record(op, "sending", op.auto)
 	var inst oci.Instance
 	var err error
 	switch op.Kind {
@@ -388,6 +395,9 @@ func (c *Control) finish(op *Op, r Result) Result {
 			if op.Delete.KeepDisk {
 				detail = "disk kept"
 			}
+		}
+		if op.auto != "" {
+			detail = op.auto
 		}
 		if op.Resize != nil {
 			detail = op.Resize.String()

@@ -63,6 +63,12 @@ func newServer(passwordHash, sshHost string, snap func() monitor.Snapshot, watch
 		"ago":  func(t time.Time) string { return span(s.now().Sub(t)) },
 		"span": span,
 		"key":  control.Key,
+		"auto": func(m monitor.Machine) *control.AutoStatus {
+			if a, ok := ctl.AutoStatus(m); ok {
+				return &a
+			}
+			return nil
+		},
 	}).ParseFS(files, "*.html")
 	if err != nil {
 		return nil, err
@@ -91,6 +97,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))
 	mux.HandleFunc("POST /confirm", s.need(s.confirm))
 	mux.HandleFunc("POST /run", s.need(s.run))
+	mux.HandleFunc("POST /keep", s.need(s.keep))
 	return secure(http.NewCrossOriginProtection().Handler(mux))
 }
 

@@ -35,10 +35,16 @@ func TestLoadConfig(t *testing.T) {
 	if c, err := load(`{` + paths + `,"budget":{"total":100,"warnAt":70,"finishAt":90}}`); err != nil || c.Budget.Total != 100 || c.Budget.UsedBefore != 0 {
 		t.Errorf("budget: %v", err)
 	}
+	const stop = `{"machine":"pc-1","afterMinutes":15,"activity":"pc-1.json"}`
+	if c, err := load(`{` + paths + `,"autoStop":[` + stop + `]}`); err != nil || c.AutoStop[0].Activity != filepath.Join(filepath.Dir(file), "pc-1.json") {
+		t.Errorf("autoStop: %v", err)
+	}
 	for _, bad := range []string{`{}`, `{` + paths + `,"listen":"0.0.0.0:8780"}`, `{` + paths + `,"listen":":8780"}`,
 		`{` + paths + `,"pollSeconds":1}`, `{` + paths + `,"typo":1}`, `{` + paths + `,"sshHost":"-oProxyCommand=x"}`, `{` + paths + `,"sshHost":"a@b; x"}`, `{` + paths + `,"projects":[{"name":"a","url":"ext::x"}]}`,
 		`{` + paths + `,"budget":{"total":100}}`, `{` + paths + `,"budget":{"total":100,"warnAt":90,"finishAt":70}}`,
 		`{` + paths + `,"budget":{"total":100,"warnAt":70,"finishAt":90,"usedBefore":-1}}`,
+		`{` + paths + `,"autoStop":[` + stop + `,` + stop + `]}`, `{` + paths + `,"autoStop":[{"machine":"pc-1","afterMinutes":1,"activity":"a"}]}`,
+		`{` + paths + `,"autoStop":[{"machine":"pc-1","afterMinutes":15}]}`,
 		`{` + paths + `} x`} {
 		if _, err := load(bad); err == nil {
 			t.Errorf("%s accepted", bad)
