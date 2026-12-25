@@ -1,8 +1,9 @@
 // Package news reads the file in which other programs leave short news for
-// the page.
+// the pages.
 package news
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -16,10 +17,13 @@ import (
 )
 
 const (
-	maxRead  = 64 << 10 // of the file's end
-	maxItems = 10
-	maxText  = 300
+	maxText = 300
+	maxLine = 16 << 10
 )
+
+// maxRead of the file's end is read: tens of thousands of messages. A
+// variable for the tests.
+var maxRead int64 = 8 << 20
 
 // Item is one line of the file.
 type Item struct {
@@ -27,77 +31,104 @@ type Item struct {
 	Text string    `json:"text"`
 	Todo bool      `json:"todo"` // the user has to do something
 	// ID, if not empty: a later line with the same one takes this one's place.
-	ID string `json:"id"`
+	ID  string `json:"id"`
+	Old bool   `json:"-"` // a later line took its place
 }
 
-// Read returns the news: first what the user has to do, then the rest,
-// each the newest first. A file that isn't there is no news. An error is
-// for the page; what could be read comes with it.
-func Read(file string) ([]Item, error) {
+// Open tells whether the user still has to do it.
+func (i Item) Open() bool { return i.Todo && !i.Old }
+
+// News is what the file has.
+type News struct {
+	Items []Item // the newest first, with those that are replaced
+	Todo  int    // how many are open
+	Cut   bool   // the file is longer: older ones were left out
+}
+
+// Read reads the file. One that isn't there is no news. An error is for the
+// page; what could be read comes with it.
+func Read(file string) (News, error) {
 	if file == "" {
-		return nil, nil
+		return News{}, nil
 	}
 	fi, err := os.Stat(file)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return News{}, nil
 	}
 	if err != nil {
-		return nil, errors.New("The news can't be read.")
+		return News{}, errors.New("The news can't be read.")
 	}
 	if !fi.Mode().IsRegular() { // a pipe would block
-		return nil, errors.New("The news isn't in an ordinary file.")
+		return News{}, errors.New("The news isn't in an ordinary file.")
 	}
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, errors.New("The news can't be read.")
+		return News{}, errors.New("The news can't be read.")
 	}
 	defer f.Close()
 	from := max(0, fi.Size()-maxRead)
-	data, err := io.ReadAll(io.NewSectionReader(f, from, maxRead))
-	if err != nil {
-		return nil, errors.New("The news can't be read.")
-	}
-	if from > 0 { // the first line may be cut
-		_, data, _ = bytes.Cut(data, []byte("\n"))
-	}
-	return parse(data)
+	return parse(io.NewSectionReader(f, from, maxRead), from > 0)
 }
 
-func parse(data []byte) ([]Item, error) {
-	var todo, rest []Item
+// parse holds one line at a time. If cut, the first may be a part of one.
+func parse(r io.Reader, cut bool) (News, error) {
+	n := News{Cut: cut}
 	bad := false
-	seen := map[string]bool{}
-	lines := bytes.Split(data, []byte("\n"))
-	for _, line := range slices.Backward(lines) {
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
+	last := map[string]int{} // by ID: the newest item, -1: taken back
+	in := bufio.NewReaderSize(r, maxLine)
+	for first := true; ; first = false {
+		line, err := in.ReadSlice('\n')
+		long := false
+		for errors.Is(err, bufio.ErrBufferFull) {
+			long = true
+			_, err = in.ReadSlice('\n')
 		}
-		var it Item
-		if json.Unmarshal(line, &it) != nil || it.Time.IsZero() {
-			bad = true
-			continue
+		if err != nil && err != io.EOF {
+			return News{}, errors.New("The news can't be read.")
 		}
-		if it.ID != "" {
-			if seen[it.ID] {
-				continue
+		if !(first && cut) {
+			if long {
+				bad = true
+			} else if len(bytes.TrimSpace(line)) > 0 && !n.add(line, last) {
+				bad = true
 			}
-			seen[it.ID] = true
 		}
-		if it.Text = clean(it.Text); it.Text == "" { // only takes back an earlier line
-			continue
-		}
-		if it.Todo {
-			todo = append(todo, it)
-		} else {
-			rest = append(rest, it)
+		if err == io.EOF {
+			break
 		}
 	}
-	all := append(todo, rest...)
-	var err error
+	slices.Reverse(n.Items)
+	for _, it := range n.Items {
+		if it.Open() {
+			n.Todo++
+		}
+	}
 	if bad {
-		err = errors.New("Some of the news can't be read.")
+		return n, errors.New("Some of the news can't be read.")
 	}
-	return all[:min(len(all), maxItems)], err
+	return n, nil
+}
+
+func (n *News) add(line []byte, last map[string]int) bool {
+	var it Item
+	if json.Unmarshal(line, &it) != nil || it.Time.IsZero() {
+		return false
+	}
+	it.Text = clean(it.Text)
+	at := -1
+	if it.Text != "" { // without one it only takes back an earlier line
+		at = len(n.Items)
+	}
+	if it.ID != "" {
+		if i, ok := last[it.ID]; ok && i >= 0 {
+			n.Items[i].Old = true
+		}
+		last[it.ID] = at
+	}
+	if at >= 0 {
+		n.Items = append(n.Items, it)
+	}
+	return true
 }
 
 func clean(s string) string {

@@ -11,11 +11,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"sync"
 	"time"
 
 	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
-	"github.com/novaua/cloud-progress-monitor/internal/news"
 	"github.com/novaua/cloud-progress-monitor/internal/projects"
 )
 
@@ -37,7 +37,8 @@ type server struct {
 	projects func() []projects.Status
 	budget   *monitor.Budget // nil: none
 	newsFile string          // may be empty
-	sshHost  string          // how the user's computer reaches this one; may be empty
+	newsMu   sync.Mutex
+	sshHost  string // how the user's computer reaches this one; may be empty
 }
 
 // New makes the handler. Data older than stale is shown as old. sshHost is
@@ -95,6 +96,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /resize", s.need(s.resizeForm))
 	mux.HandleFunc("POST /resize", s.need(s.resizeCheck))
 	mux.HandleFunc("GET /project", s.need(s.project))
+	mux.HandleFunc("GET /news", s.need(s.newsPage))
 	mux.HandleFunc("GET /desktop", s.need(s.desktop))
 	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))
 	mux.HandleFunc("POST /confirm", s.need(s.confirm))
@@ -146,8 +148,8 @@ type pageData struct {
 	Recent []control.Entry
 	Budget *budgetData // nil: none
 
-	News    []news.Item
-	NewsErr string
+	News bool // there is a page of it
+	Todo int  // in the news
 
 	Projects []projectData
 }
@@ -169,9 +171,9 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 			d.Exact = false
 		}
 	}
-	items, err := news.Read(s.newsFile)
-	if d.News = items; err != nil {
-		d.NewsErr = err.Error()
+	if d.News = s.newsFile != ""; d.News {
+		n, _ := s.readNews() // its page shows the error
+		d.Todo = n.Todo
 	}
 	if s.budget != nil {
 		d.Budget = newBudget(*s.budget, &d)
