@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>News – Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main class="project">
+<p><a href="/">Back to the machines</a></p>
+<h1>News</h1>
+{{with .Err}}<p class="note busy" role="alert">{{.}}</p>{{end}}
+{{if .Items}}<p class="sum">{{.All}} {{if eq .All 1}}message{{else}}messages{{end}}, the newest first{{if .Todo}}; <strong class="busy">{{.Todo}} to do</strong>{{end}}.</p>
+<ul class="news">{{range .Items}}<li{{if .Open}} class="todo"{{else if .Old}} class="old"{{end}}>{{if .Open}}<strong>To do:</strong> {{end}}{{.Text}} <small><time>{{utc .Time}}</time>, {{ago .Time}} ago{{if .Old}}; no longer current{{end}}</small></li>
+{{end}}</ul>
+{{else if not .Err}}<p>{{if .Set}}There is no news.{{else}}No file for news is set in the config: see newsFile in the README.{{end}}</p>{{end}}
+{{if gt .Pages 1}}<nav class="pages" aria-label="Pages of the news">{{if gt .Page 1}}<a class="button" href="/news?page={{.Newer}}">Newer</a>{{end}} <span>Page {{.Page}} of {{.Pages}}</span> {{if lt .Page .Pages}}<a class="button" href="/news?page={{.Older}}">Older</a>{{end}}</nav>{{end}}
+{{if .Cut}}<p class="foot">The file is very long: older messages are only in the file.</p>{{end}}
+</main>
+</body>
+</html>

@@ -210,7 +210,7 @@ This has been tried with a simulated account only.
 
 ## News
 
-Other programs can leave short news for the top of the page, such as a finished test run or something you have to do. Set `newsFile` to a file that the monitor's user can read; the program adds one JSON object a line at its end:
+Other programs can leave short news for a page of its own, such as a finished test run or something you have to do. Set `newsFile` to a file that the monitor's user can read; the program adds one JSON object a line at its end:
 
 ```bash
 jq -nc --arg text "The tests are done: the build machine can be stopped" \
@@ -221,10 +221,13 @@ jq -nc --arg text "The tests are done: the build machine can be stopped" \
 | --- | --- |
 | `time` | when, in UTC; needed |
 | `text` | plain text, at most 300 characters |
-| `todo` | true: you have to do something; shown first |
-| `id` | optional; a later line with the same `id` replaces this one, and without a `text` only removes it |
+| `todo` | true: you have to do something |
+| `id` | optional; a later line with the same `id` takes this one's place, and one without a `text` only ends it |
 
-The page shows 10, and reads only the last 64 KB of the file. It only shows them: news never starts or stops anything. The page must be opened to see them, and it reloads itself every 30 seconds.
+**News** at the top of the machine list opens it, and shows how many things are to be done. The page has the whole history, the newest first, 50 messages a page. Replaced and ended ones stay, as no longer current.
+
+- News never starts or stops anything, and nobody is told: the page must be opened. The first page reloads itself every 30 seconds.
+- The monitor never changes the file. It reads the last 8 MB, tens of thousands of messages; delete the oldest lines yourself if it ever gets longer.
 
 ## Total budget
 
