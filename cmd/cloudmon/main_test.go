@@ -36,6 +36,9 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("budget: %v", err)
 	}
 	const stop = `{"machine":"pc-1","afterMinutes":15,"activity":"pc-1.json"}`
+	if c, err := load(`{` + paths + `,"newsFile":"news.jsonl"}`); err != nil || c.NewsFile != filepath.Join(filepath.Dir(file), "news.jsonl") {
+		t.Errorf("newsFile: %v", err)
+	}
 	if c, err := load(`{` + paths + `,"autoStop":[` + stop + `]}`); err != nil || c.AutoStop[0].Activity != filepath.Join(filepath.Dir(file), "pc-1.json") {
 		t.Errorf("autoStop: %v", err)
 	}

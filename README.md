@@ -208,6 +208,24 @@ The monitor can stop machines on which nothing runs, without asking. It does so 
 
 This has been tried with a simulated account only.
 
+## News
+
+Other programs can leave short news for the top of the page, such as a finished test run or something you have to do. Set `newsFile` to a file that the monitor's user can read; the program adds one JSON object a line at its end:
+
+```bash
+jq -nc --arg text "The tests are done: the build machine can be stopped" \
+  '{time: (now | todate), text: $text, todo: true, id: "build-machine"}' >> /var/lib/my-news/news.jsonl
+```
+
+| Field | Meaning |
+| --- | --- |
+| `time` | when, in UTC; needed |
+| `text` | plain text, at most 300 characters |
+| `todo` | true: you have to do something; shown first |
+| `id` | optional; a later line with the same `id` replaces this one, and without a `text` only removes it |
+
+The page shows 10, and reads only the last 64 KB of the file. It only shows them: news never starts or stops anything. The page must be opened to see them, and it reloads itself every 30 seconds.
+
 ## Total budget
 
 For a fixed sum that must last. Add it to `config.json`, then restart `cloudmon`:
@@ -244,6 +262,7 @@ The page shows what is used, what is left, and how many days that lasts at the p
 | `actionLog` | every change and its result, one JSON object a line |
 | `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
 | `autoStop` | see [Automatic stop](#automatic-stop); none by default |
+| `newsFile` | see [News](#news); none by default |
 | `budget` | see [Total budget](#total-budget); none by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
 | `sshHost` | how your computer reaches this server, such as `user@server`, for the tunnel command; optional |
