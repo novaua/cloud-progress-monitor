@@ -15,6 +15,7 @@ import (
 
 	"github.com/novaua/cloud-progress-monitor/internal/control"
 	"github.com/novaua/cloud-progress-monitor/internal/monitor"
+	"github.com/novaua/cloud-progress-monitor/internal/news"
 	"github.com/novaua/cloud-progress-monitor/internal/projects"
 )
 
@@ -35,17 +36,18 @@ type server struct {
 
 	projects func() []projects.Status
 	budget   *monitor.Budget // nil: none
+	newsFile string          // may be empty
 	sshHost  string          // how the user's computer reaches this one; may be empty
 }
 
 // New makes the handler. Data older than stale is shown as old. sshHost is
-// for the tunnel command, and may be empty; budget may be nil.
-func New(passwordHash, sshHost string, budget *monitor.Budget, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+// for the tunnel command, and may be empty, as newsFile; budget may be nil.
+func New(passwordHash, sshHost, newsFile string, budget *monitor.Budget, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
 	s, err := newServer(passwordHash, sshHost, snap, watched, ctl, stale, log)
 	if err != nil {
 		return nil, err
 	}
-	s.budget = budget
+	s.budget, s.newsFile = budget, newsFile
 	return s.handler(), nil
 }
 
@@ -144,6 +146,9 @@ type pageData struct {
 	Recent []control.Entry
 	Budget *budgetData // nil: none
 
+	News    []news.Item
+	NewsErr string
+
 	Projects []projectData
 }
 
@@ -163,6 +168,10 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 		} else {
 			d.Exact = false
 		}
+	}
+	items, err := news.Read(s.newsFile)
+	if d.News = items; err != nil {
+		d.NewsErr = err.Error()
 	}
 	if s.budget != nil {
 		d.Budget = newBudget(*s.budget, &d)

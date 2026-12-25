@@ -8,6 +8,9 @@
 <form method="post" action="/logout"><button class="quiet">Log out</button></form>
 </header>
 <main>
+{{if or .News .NewsErr}}<h2 class="first">News</h2>
+{{with .NewsErr}}<p class="note busy">{{.}}</p>{{end}}{{with .News}}<ul class="news">{{range .}}<li{{if .Todo}} class="todo"{{end}}>{{if .Todo}}<strong>To do:</strong> {{end}}{{.Text}} <time>{{ago .Time}} ago</time></li>
+{{end}}</ul>{{end}}{{end}}
 {{if .Err}}<p class="note bad" role="alert">Oracle can't be read: {{.Err}}{{if not .Updated.IsZero}} The machines below are as of {{utc .Updated}}.{{end}}</p>
 {{else if .Old}}<p class="note bad" role="alert">This is old: the last update was {{ago .Updated}} ago.</p>{{end}}
 {{range .Warnings}}<p class="note">{{.}}</p>{{end}}
