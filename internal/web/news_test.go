@@ -121,3 +121,47 @@ func TestNewsPages(t *testing.T) {
 		}
 	}
 }
+
+func TestNewsPictures(t *testing.T) {
+	r, set := newsRig(t)
+	dir := filepath.Join(r.dir, "pictures")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const png = "\x89PNG\r\n\x1a\nrest"
+	for name, what := range map[string]string{"pictures/core-jobs.png": png, "pictures/page.png": "<script>", "secret.png": png} {
+		if err := os.WriteFile(filepath.Join(r.dir, name), []byte(what), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/news/picture/core-jobs.png"
+	if w := r.do("GET", path, nil); w.Code != 303 || strings.Contains(w.Body.String(), "PNG") {
+		t.Errorf("without a login: %d", w.Code)
+	}
+	r.login(password)
+	set(r.news(`"text":"old","id":"a","pictures":["before.png"]`), r.news(`"text":"new","id":"a","pictures":["core-jobs.png"]`))
+	w := r.do("GET", "/news", nil)
+	b := w.Body.String()
+	if !strings.Contains(b, `<img src="`+path+`"`) || !strings.Contains(b, "core jobs</span>") {
+		t.Errorf("no picture:\n%s", b)
+	}
+	if strings.Contains(b, `src="/news/picture/before.png"`) || !strings.Contains(b, `href="/news/picture/before.png"`) {
+		t.Errorf("a replaced message has only the link:\n%s", b)
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "img-src 'self';") {
+		t.Errorf("the browser wouldn't load it: %s", csp)
+	}
+	w = r.do("GET", path, nil)
+	if w.Code != 200 || w.Body.String() != png || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "private, no-cache" || w.Header().Get("Last-Modified") == "" {
+		t.Errorf("%d, %v", w.Code, w.Header())
+	}
+	for _, name := range []string{"none.png", "page.png", "..%2Fsecret.png", "..%2Fnews.jsonl"} {
+		if w := r.do("GET", "/news/picture/"+name, nil); w.Code != 404 || strings.Contains(w.Body.String(), "rest") {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	r.s.newsFile = ""
+	if w := r.do("GET", path, nil); w.Code != 404 {
+		t.Errorf("without a file for news: %d", w.Code)
+	}
+}

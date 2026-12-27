@@ -2,7 +2,9 @@ package web
 
 import (
 	"net/http"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/novaua/cloud-progress-monitor/internal/news"
 )
@@ -19,6 +21,29 @@ type newsData struct {
 
 func (d newsData) Newer() int { return d.Page - 1 }
 func (d newsData) Older() int { return d.Page + 1 }
+
+// caption makes a picture's text of its file name: "core-jobs.png" is "core jobs".
+func caption(name string) string {
+	return strings.ReplaceAll(strings.TrimSuffix(name, filepath.Ext(name)), "-", " ")
+}
+
+func (s *server) newsPicture(w http.ResponseWriter, r *http.Request) {
+	if s.newsFile == "" {
+		http.NotFound(w, r)
+		return
+	}
+	p, err := news.OpenPicture(news.PictureDir(s.newsFile), r.PathValue("name"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	defer p.Close()
+	w.Header().Set("Content-Type", p.Type)
+	// The page loads itself again and again: the browser keeps the picture,
+	// and asks each time whether it has changed.
+	w.Header().Set("Cache-Control", "private, no-cache")
+	http.ServeContent(w, r, "", p.Time, p)
+}
 
 // readNews reads the file for one request at a time: a big one needs memory.
 func (s *server) readNews() (news.News, error) {
