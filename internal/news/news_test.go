@@ -2,6 +2,7 @@ package news
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,75 @@ func TestReadNoFile(t *testing.T) {
 		os.Chmod(f, 0)
 		if got, err := Read(f); got.Items != nil || err == nil {
 			t.Errorf("without the right to read: %v, %v", got, err)
+		}
+	}
+}
+
+func TestPictureNames(t *testing.T) {
+	n, err := Read(write(t, line(1, `"text":"a","pictures":["one.png","Two_2.jpg"]`)))
+	if err != nil || strings.Join(n.Items[0].Pictures, " ") != "one.png Two_2.jpg" {
+		t.Errorf("%v, %v", n.Items, err)
+	}
+	many := `"p.png"` + strings.Repeat(`,"p.png"`, maxPictures)
+	for _, c := range []struct {
+		names string
+		left  int
+	}{
+		{`"../news.png","ok.png"`, 1}, {`"a/b.png"`, 0}, {`".hidden.png"`, 0}, {`"a.svg"`, 0}, {`"a.png\n"`, 0}, {`""`, 0}, {many, maxPictures},
+	} {
+		n, err := Read(write(t, line(1, `"text":"a","pictures":[`+c.names+`]`)))
+		if err == nil || len(n.Items) != 1 || len(n.Items[0].Pictures) != c.left {
+			t.Errorf("%s: %v, %v", c.names, n.Items, err)
+		}
+	}
+}
+
+func TestOpenPicture(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pictures")
+	png, jpg := "\x89PNG\r\n\x1a\nrest", "\xff\xd8\xffrest"
+	put := func(name, what string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(what), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "folder.png"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	put("a.png", png)
+	put("b.png", jpg) // by what is in it
+	put("page.png", "<html><script>")
+	put("empty.png", "")
+	put("closed.png", png)
+	put("big.png", png)
+	put("../secret.png", png)
+	for _, err := range []error{
+		os.Truncate(filepath.Join(dir, "big.png"), maxPictureSize+1),
+		os.Symlink("../secret.png", filepath.Join(dir, "link.png")),
+		syscall.Mkfifo(filepath.Join(dir, "pipe.png"), 0o600),
+		os.Chmod(filepath.Join(dir, "closed.png"), 0),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, kind := range map[string]string{"a.png": "image/png", "b.png": "image/jpeg"} {
+		p, err := OpenPicture(dir, name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		b, err := io.ReadAll(p)
+		if p.Close(); err != nil || p.Type != kind || !strings.HasSuffix(string(b), "rest") || len(b) < 7 || p.Time.IsZero() {
+			t.Errorf("%s: %s, %q, %v", name, p.Type, b, err)
+		}
+	}
+	names := []string{"none.png", "folder.png", "page.png", "empty.png", "big.png", "link.png", "pipe.png", "../secret.png", "", "."}
+	if os.Getuid() != 0 { // root may read everything
+		names = append(names, "closed.png")
+	}
+	for _, name := range names {
+		if p, err := OpenPicture(dir, name); err != ErrNoPicture {
+			t.Errorf("%q: %v, %v", name, p, err)
 		}
 	}
 }

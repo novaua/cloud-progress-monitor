@@ -60,12 +60,13 @@ func newServer(passwordHash, sshHost string, snap func() monitor.Snapshot, watch
 	s := &server{sshHost: sshHost, projects: watched, snap: snap, ctl: ctl, stale: stale, log: log, now: time.Now}
 	s.auth = &auth{hash: h, now: func() time.Time { return s.now() }, sessions: map[[32]byte]time.Time{}}
 	s.tmpl, err = template.New("").Funcs(template.FuncMap{
-		"usd":  func(f float64) string { return fmt.Sprintf("$%.2f", f) },
-		"num":  func(f float64) string { return fmt.Sprintf("%g", f) },
-		"utc":  func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
-		"ago":  func(t time.Time) string { return span(s.now().Sub(t)) },
-		"span": span,
-		"key":  control.Key,
+		"usd":     func(f float64) string { return fmt.Sprintf("$%.2f", f) },
+		"num":     func(f float64) string { return fmt.Sprintf("%g", f) },
+		"utc":     func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
+		"ago":     func(t time.Time) string { return span(s.now().Sub(t)) },
+		"span":    span,
+		"key":     control.Key,
+		"caption": caption,
 		"auto": func(m monitor.Machine) *control.AutoStatus {
 			if a, ok := ctl.AutoStatus(m); ok {
 				return &a
@@ -97,6 +98,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /resize", s.need(s.resizeCheck))
 	mux.HandleFunc("GET /project", s.need(s.project))
 	mux.HandleFunc("GET /news", s.need(s.newsPage))
+	mux.HandleFunc("GET /news/picture/{name}", s.need(s.newsPicture))
 	mux.HandleFunc("GET /desktop", s.need(s.desktop))
 	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))
 	mux.HandleFunc("POST /confirm", s.need(s.confirm))
@@ -110,7 +112,7 @@ func (s *server) handler() http.Handler {
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")

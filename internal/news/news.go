@@ -31,8 +31,11 @@ type Item struct {
 	Text string    `json:"text"`
 	Todo bool      `json:"todo"` // the user has to do something
 	// ID, if not empty: a later line with the same one takes this one's place.
-	ID  string `json:"id"`
-	Old bool   `json:"-"` // a later line took its place
+	ID string `json:"id"`
+	// Pictures are names of files in PictureDir.
+	Pictures []string `json:"pictures"`
+
+	Old bool `json:"-"` // a later line took its place
 }
 
 // Open tells whether the user still has to do it.
@@ -115,6 +118,9 @@ func (n *News) add(line []byte, last map[string]int) bool {
 		return false
 	}
 	it.Text = clean(it.Text)
+	all := len(it.Pictures)
+	it.Pictures = slices.DeleteFunc(it.Pictures, func(p string) bool { return !pictureName.MatchString(p) })
+	it.Pictures = it.Pictures[:min(len(it.Pictures), maxPictures)]
 	at := -1
 	if it.Text != "" { // without one it only takes back an earlier line
 		at = len(n.Items)
@@ -128,7 +134,7 @@ func (n *News) add(line []byte, last map[string]int) bool {
 	if at >= 0 {
 		n.Items = append(n.Items, it)
 	}
-	return true
+	return len(it.Pictures) == all
 }
 
 func clean(s string) string {

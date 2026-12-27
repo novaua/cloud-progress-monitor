@@ -223,8 +223,16 @@ jq -nc --arg text "The tests are done: the build machine can be stopped" \
 | `text` | plain text, at most 300 characters |
 | `todo` | true: you have to do something |
 | `id` | optional; a later line with the same `id` takes this one's place, and one without a `text` only ends it |
+| `pictures` | optional; names of PNG or JPEG files, such as `["dashboard.png"]`, at most 20 |
 
 **News** at the top of the machine list opens it, and shows how many things are to be done. The page has the whole history, the newest first, 50 messages a page. Replaced and ended ones stay, as no longer current.
+
+**Pictures**, such as screenshots, are read from the folder `pictures` beside the news file, which the monitor's user must be able to read. Copy a file there first, then add the message. The page shows them small, and a click opens one in full. They need the login, like every page.
+
+- A picture's name has only letters, digits, `.`, `_` and `-`, and ends in `.png` or `.jpg`; dashes are shown as spaces. Links aren't followed, and files over 10 MB aren't shown.
+- A message that was replaced has only the links to its pictures. Use a new name for a new picture: one of the same name changes in older messages too. Nothing deletes old ones.
+
+Good to know:
 
 - News never starts or stops anything, and nobody is told: the page must be opened. The first page reloads itself every 30 seconds.
 - The monitor never changes the file. It reads the last 8 MB, tens of thousands of messages; delete the oldest lines yourself if it ever gets longer.

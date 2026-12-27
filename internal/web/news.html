@@ -7,7 +7,8 @@
 <h1>News</h1>
 {{with .Err}}<p class="note busy" role="alert">{{.}}</p>{{end}}
 {{if .Items}}<p class="sum">{{.All}} {{if eq .All 1}}message{{else}}messages{{end}}, the newest first{{if .Todo}}; <strong class="busy">{{.Todo}} to do</strong>{{end}}.</p>
-<ul class="news">{{range .Items}}<li{{if .Open}} class="todo"{{else if .Old}} class="old"{{end}}>{{if .Open}}<strong>To do:</strong> {{end}}{{.Text}} <small><time>{{utc .Time}}</time>, {{ago .Time}} ago{{if .Old}}; no longer current{{end}}</small></li>
+<ul class="news">{{range .Items}}<li{{if .Open}} class="todo"{{else if .Old}} class="old"{{end}}>{{if .Open}}<strong>To do:</strong> {{end}}{{.Text}} <small><time>{{utc .Time}}</time>, {{ago .Time}} ago{{if .Old}}; no longer current{{end}}</small>{{if .Pictures}}
+<div class="pictures">{{$old := .Old}}{{range .Pictures}}<a href="/news/picture/{{.}}">{{if not $old}}<img src="/news/picture/{{.}}" alt="" loading="lazy">{{end}}<span>{{caption .}}</span></a>{{end}}</div>{{end}}</li>
 {{end}}</ul>
 {{else if not .Err}}<p>{{if .Set}}There is no news.{{else}}No file for news is set in the config: see newsFile in the README.{{end}}</p>{{end}}
 {{if gt .Pages 1}}<nav class="pages" aria-label="Pages of the news">{{if gt .Page 1}}<a class="button" href="/news?page={{.Newer}}">Newer</a>{{end}} <span>Page {{.Page}} of {{.Pages}}</span> {{if lt .Page .Pages}}<a class="button" href="/news?page={{.Older}}">Older</a>{{end}}</nav>{{end}}
