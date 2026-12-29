@@ -38,17 +38,18 @@ type server struct {
 	budget   *monitor.Budget // nil: none
 	newsFile string          // may be empty
 	newsMu   sync.Mutex
+	runsFile string // may be empty
 	sshHost  string // how the user's computer reaches this one; may be empty
 }
 
 // New makes the handler. Data older than stale is shown as old. sshHost is
-// for the tunnel command, and may be empty, as newsFile; budget may be nil.
-func New(passwordHash, sshHost, newsFile string, budget *monitor.Budget, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
+// for the tunnel command, and may be empty, as newsFile and runsFile; budget may be nil.
+func New(passwordHash, sshHost, newsFile, runsFile string, budget *monitor.Budget, snap func() monitor.Snapshot, watched func() []projects.Status, ctl *control.Control, stale time.Duration, log *slog.Logger) (http.Handler, error) {
 	s, err := newServer(passwordHash, sshHost, snap, watched, ctl, stale, log)
 	if err != nil {
 		return nil, err
 	}
-	s.budget, s.newsFile = budget, newsFile
+	s.budget, s.newsFile, s.runsFile = budget, newsFile, runsFile
 	return s.handler(), nil
 }
 
@@ -98,6 +99,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /resize", s.need(s.resizeCheck))
 	mux.HandleFunc("GET /project", s.need(s.project))
 	mux.HandleFunc("GET /news", s.need(s.newsPage))
+	mux.HandleFunc("GET /runs", s.need(s.runsPage))
 	mux.HandleFunc("GET /news/picture/{name}", s.need(s.newsPicture))
 	mux.HandleFunc("GET /desktop", s.need(s.desktop))
 	mux.HandleFunc("POST /desktop/password", s.need(s.desktopPassword))
@@ -153,6 +155,9 @@ type pageData struct {
 	News bool // there is a page of it
 	Todo int  // in the news
 
+	HasRuns bool // there is a page of them
+	Running []runData
+
 	Projects []projectData
 }
 
@@ -184,6 +189,14 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 	if d.News = s.newsFile != ""; d.News {
 		n, _ := s.readNews() // its page shows the error
 		d.Todo = n.Todo
+	}
+	if d.HasRuns = s.runsFile != ""; d.HasRuns {
+		list, _ := s.runList() // its page shows the error
+		for _, r := range list {
+			if r.On() {
+				d.Running = append(d.Running, r)
+			}
+		}
 	}
 	if s.budget != nil {
 		d.Budget = newBudget(*s.budget, &d)

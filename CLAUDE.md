@@ -12,6 +12,7 @@ A small control panel (`cloudmon`) for the machines of an Oracle Cloud account. 
 | `internal/control` | start, stop, resize, create, delete: prepared, shown, then sent once |
 | `internal/projects` | how far projects are, from Git: `fetch` writes reports, the page reads them |
 | `internal/news` | short news of other programs, from a file, for the news page |
+| `internal/runs` | runs of another program, from a file, for the runs page |
 | `internal/web` | pages without JavaScript, login |
 | `deploy` | systemd units, example config |
 | `.tasks/open`, `.tasks/archive` | tasks to do, tasks done |

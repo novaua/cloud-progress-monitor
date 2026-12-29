@@ -237,6 +237,25 @@ Good to know:
 - News never starts or stops anything, and nobody is told: the page must be opened. The first page reloads itself every 30 seconds.
 - The monitor never changes the file. It reads the last 8 MB, tens of thousands of messages; delete the oldest lines yourself if it ever gets longer.
 
+## Runs
+
+A run is work of an agreed length that another program does, such as a sprint of agents. If that program notes its runs in a file, the page shows how long the current one still has and whether it waits, and lists the earlier ones. Set `runsFile` to a JSON file that the monitor's user can read:
+
+```json
+{"runs": [{
+  "name": "Night 1", "plannedStart": "2026-01-05T22:00:00Z", "plannedEnd": "2026-01-06T06:00:00Z",
+  "start": "2026-01-05T22:04:00Z", "end": "2026-01-06T04:30:00Z", "why": "nothing was left to do",
+  "waits": [{"from": "2026-01-06T01:00:00Z", "to": "2026-01-06T02:30:00Z", "for": "an answer"}],
+  "merged": 4, "bugsFound": 2, "bugsFixed": 3, "questions": 1, "questionsOpen": 0, "costUSD": 1.8
+}]}
+```
+
+- Only `name` and `start` are needed. Without `end` the run goes on; a last wait without `to` means that it waits now.
+- A number that is left out is shown as not known. The costs are what that program says, not this monitor's own count.
+- A run whose times can't be, such as waits that overlap, is left out, and the page says so.
+- Write the file anew beside the old one and rename it, so that nobody reads half of it. It may have 1 MB.
+- The page never starts or stops anything, and doesn't end a run whose time is over: it says since when it should have ended.
+
 ## Total budget
 
 For a fixed sum that must last. Add it to `config.json`, then restart `cloudmon`:
@@ -277,6 +296,7 @@ The page shows what is used, what is left, and how many days that lasts at the p
 | `autoStop` | see [Automatic stop](#automatic-stop); none by default |
 | `freeMachines` | names of machines in Oracle's Always Free tier. They and their boot disks count as free, also for the time before. A machine whose size costs money is counted all the same, and the page says so |
 | `newsFile` | see [News](#news); none by default |
+| `runsFile` | see [Runs](#runs); none by default |
 | `budget` | see [Total budget](#total-budget); none by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
 | `sshHost` | how your computer reaches this server, such as `user@server`, for the tunnel command; optional |

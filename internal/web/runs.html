@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Runs – Cloud progress monitor</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<main>
+<p><a href="/">Back to the machines</a></p>
+<h1>Runs</h1>
+{{with .Err}}<p class="note busy" role="alert">{{.}}</p>{{end}}
+{{range .Runs}}{{if .On}}{{template "running" .}}{{end}}{{end}}
+{{if .Runs}}<div class="scroll"><table class="machines">
+<thead><tr><th>Run</th><th>Planned</th><th>Real</th><th>Worked</th><th>Waited</th><th class="n">Merged</th><th class="n">Bugs found, fixed</th><th class="n">Questions</th><th class="n">Machines</th></tr></thead>
+<tbody>
+{{range .Runs}}<tr>
+<td data-label="Run"><strong>{{.Name}}</strong></td>
+<td data-label="Planned">{{if .Length}}{{span .Length}}<small>until <span class="date">{{utc .PlannedEnd}}</span></small>{{else}}no end noted{{end}}</td>
+<td data-label="Real"><span class="date">{{utc .Start}}</span><small>{{if .On}}<strong class="busy">goes on</strong>{{else}}until <span class="date">{{utc .End}}</span>{{with .Why}}: {{.}}{{end}}{{end}}</small></td>
+<td data-label="Worked">{{span .Worked}}</td>
+<td data-label="Waited">{{range .Waited}}<div>{{span .Time}} <small>for {{.For}}</small></div>{{else}}–{{end}}</td>
+<td class="n" data-label="Merged">{{with .Merged}}{{.}}{{else}}not known{{end}}</td>
+<td class="n" data-label="Bugs found, fixed">{{with .BugsFound}}{{.}}{{else}}not known{{end}}, {{with .BugsFixed}}{{.}}{{else}}not known{{end}}</td>
+<td class="n" data-label="Questions">{{with .Questions}}{{.}}{{else}}not known{{end}}{{with .Open}}<small>{{.}} open</small>{{end}}</td>
+<td class="n" data-label="Machines">{{with .CostUSD}}{{usd .}}{{else}}not known{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table></div>
+<p class="foot">Another program notes the runs, and this page only shows them. Waiting time counts from when that program noticed it. The costs are estimates.</p>
+{{else if not .Err}}<p>{{if .Set}}There are no runs.{{else}}No file for runs is set in the config: see runsFile in the README.{{end}}</p>{{end}}
+</main>
+</body>
+</html>
+{{define "running"}}<p class="note{{if .Late}} busy{{end}}">The run <strong>{{.Name}}</strong> {{with .WaitsFor}}waits for {{.}}{{else}}goes on{{end}}{{if .Late}}. It should have ended {{span .Late}} ago{{else if .Left}}; <strong>{{span .Left}} left</strong>, until {{utc .PlannedEnd}}{{end}}.</p>
+{{end}}
