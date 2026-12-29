@@ -212,6 +212,22 @@ type BootVolumeAttachment struct {
 	State        string `json:"lifecycleState"`
 }
 
+// Volume is a data drive or a boot disk in a list of all of them.
+type Volume struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"displayName"`
+	State    string    `json:"lifecycleState"`
+	Created  time.Time `json:"timeCreated"`
+	SizeGB   float64   `json:"sizeInGBs"`
+	VPUPerGB float64   `json:"vpusPerGB"`
+}
+
+type VolumeAttachment struct {
+	InstanceID string `json:"instanceId"`
+	VolumeID   string `json:"volumeId"`
+	State      string `json:"lifecycleState"`
+}
+
 type BootVolume struct {
 	SizeGB   float64 `json:"sizeInGBs"`
 	VPUPerGB float64 `json:"vpusPerGB"`
@@ -228,6 +244,20 @@ func (c *Client) VNICAttachments(ctx context.Context, compartment string) ([]VNI
 func (c *Client) BootVolumeAttachments(ctx context.Context, compartment, ad string) ([]BootVolumeAttachment, error) {
 	return list[BootVolumeAttachment](ctx, c, "/bootVolumeAttachments",
 		url.Values{"compartmentId": {compartment}, "availabilityDomain": {ad}})
+}
+
+// Volumes are the data drives of a compartment, attached or not.
+func (c *Client) Volumes(ctx context.Context, compartment string) ([]Volume, error) {
+	return list[Volume](ctx, c, "/volumes", url.Values{"compartmentId": {compartment}})
+}
+
+// BootVolumes are the boot disks of a compartment, with a machine or not.
+func (c *Client) BootVolumes(ctx context.Context, compartment string) ([]Volume, error) {
+	return list[Volume](ctx, c, "/bootVolumes", url.Values{"compartmentId": {compartment}})
+}
+
+func (c *Client) VolumeAttachments(ctx context.Context, compartment string) ([]VolumeAttachment, error) {
+	return list[VolumeAttachment](ctx, c, "/volumeAttachments", url.Values{"compartmentId": {compartment}})
 }
 
 func one[T any](ctx context.Context, c *Client, path, id string) (v T, err error) {

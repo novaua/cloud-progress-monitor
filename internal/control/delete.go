@@ -50,6 +50,9 @@ func (c *Control) PrepareDelete(ctx context.Context, key, typed, disk string) (*
 		return op, errors.New("Choose what happens to the disk. Nothing was deleted.")
 	}
 	op.Delete.KeepDisk = disk == KeepDisk
+	if err := c.allowed(ctx, op); err != nil { // the costs, with this choice
+		return op, err
+	}
 	return c.remember(op), nil
 }
 
@@ -72,6 +75,9 @@ func (c *Control) deletable(ctx context.Context, op *Op, m monitor.Machine) erro
 	op.Before, op.After = 0, 0
 	if before, err := c.committed(op.Token); err == nil && m.PriceKnown {
 		op.Before, op.After = before, max(0, before-m.PerDay)
+		if d.KeepDisk {
+			op.After += m.StopPerDay
+		}
 	}
 	return nil
 }

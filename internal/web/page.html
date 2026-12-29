@@ -12,9 +12,10 @@
 {{if .Err}}<p class="note bad" role="alert">Oracle can't be read: {{.Err}}{{if not .Updated.IsZero}} The machines below are as of {{utc .Updated}}.{{end}}</p>
 {{else if .Old}}<p class="note bad" role="alert">This is old: the last update was {{ago .Updated}} ago.</p>{{end}}
 {{range .Warnings}}<p class="note">{{.}}</p>{{end}}
+{{with .DrivesErr}}<p class="note bad" role="alert">The drives can't be read, so their costs are missing here: {{.}}</p>{{end}}
 {{if .Updated.IsZero}}{{if not .Err}}<p>Waiting for the first answer from Oracle.</p>{{end}}
 {{else}}
-<p class="sum"><strong>{{usd .PerDay}}</strong> per 24 h as it stands now, of at most {{usd .Max}}{{if not .Exact}}, without machines of unknown price{{end}}. Updated {{ago .Updated}} ago.</p>
+<p class="sum"><strong>{{if not .Exact}}at least {{end}}{{usd .PerDay}}</strong> per 24 h as it stands now, of at most {{usd .Max}}{{if not .Exact}}: some prices aren't known{{end}}. Updated {{ago .Updated}} ago.</p>
 {{with .Budget}}<p class="sum"><strong>{{if not .Complete}}at least {{end}}{{usd .Used}}</strong> used of {{usd .Total}} in total, {{usd .Left}} left{{if and .HasDays .Left}}: {{if .Days}}about {{.Days}} {{if eq .Days 1}}day{{else}}days{{end}}{{else}}less than a day{{end}} as it stands now{{end}}. <progress value="{{.Used}}" max="{{.Total}}"></progress>{{if .UsedBefore}}<small>{{usd .UsedBefore}} of it was used before this monitor counted.</small>{{end}}</p>
 {{if eq .Level "over"}}<p class="note bad" role="alert">The budget of {{usd .Total}} is used up. Nothing is stopped by itself: stop the machines, and delete what you don't need with its disk, because disks go on costing money.</p>
 {{else if eq .Level "finish"}}<p class="note bad" role="alert">Over {{usd .FinishAt}} of the budget is used: start nothing new, and finish what is open.</p>
@@ -37,10 +38,24 @@
 {{end}}</tbody>
 </table></div>
 {{else}}<p>There are no machines.</p>{{end}}
+{{if .Drives}}<h2>Drives</h2>
+<p>Data drives, and boot disks kept without their machine. They cost the same while their machine is off.</p>
+<div class="scroll"><table class="machines">
+<thead><tr><th>Drive</th><th>Attached to</th><th>Size</th><th class="n">Per 24 h</th><th class="n">Cost so far</th></tr></thead>
+<tbody>
+{{range .Drives}}<tr>
+<td data-label="Drive"><strong>{{.Name}}</strong><small>{{if .Boot}}boot disk without a machine{{else}}data drive{{end}}{{if ne .State "AVAILABLE"}}, {{.State}}{{end}}</small></td>
+<td data-label="Attached to">{{if .Machine}}{{.Machine}}{{else}}<strong class="busy">nothing</strong><small class="busy">It costs money for nothing, unless you need what is on it</small>{{end}}</td>
+<td data-label="Size">{{num .SizeGB}} GB</td>
+<td class="n" data-label="Per 24 h">{{if .PriceKnown}}{{usd .PerDay}}{{else}}unknown{{end}}</td>
+<td class="n" data-label="Cost so far">{{if not .CostComplete}}at least {{end}}{{usd .Cost}}<small>since <span class="date">{{utc .Since}}</span></small></td>
+</tr>
+{{end}}</tbody>
+</table></div>{{end}}
 {{if .Recent}}<h2>Latest actions</h2>
 <ul class="log">{{range .Recent}}<li><time>{{utc .Time}}</time> {{.Action}} <strong>{{.Name}}</strong>: {{.Result}}{{with .Detail}} – {{.}}{{end}}</li>
 {{end}}</ul>{{end}}
-<p class="foot">Hours and costs are counted since this monitor first saw a machine. They are estimates from list prices, without free allowances, tax or extra volumes; Oracle's bill is what counts.</p>
+<p class="foot">Hours and costs are counted since this monitor first saw a machine; a drive made later counts from the time it was made. They are estimates from list prices, without free allowances, backups of disks or tax; Oracle's bill is what counts.</p>
 {{end}}
 {{if .Projects}}<h2>Projects</h2>
 <ul class="projects">{{range .Projects}}<li><a href="/project?project={{key .Name}}">{{.Name}}</a>

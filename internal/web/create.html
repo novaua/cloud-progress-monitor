@@ -14,7 +14,7 @@
 <dt>Running 8 h a day</dt><dd>{{usd .Create.EightHours}} per 24 h</dd>
 <dt>Stopped</dt><dd>{{usd .Create.Stopped}} per 24 h (the disk)</dd>
 <dt>Always on, 30 days</dt><dd>{{usd .Create.PerMonth}}</dd>
-<dt>All machines</dt><dd>{{usd .Before}} now, {{usd .After}} after it, limit {{usd $.Max}}</dd>
+<dt>All machines and drives</dt><dd>{{usd .Before}} now, {{usd .After}} after it, limit {{usd $.Max}}</dd>
 <dt>Image</dt><dd>{{.Create.Image}}</dd>
 <dt>Size</dt><dd>{{.Create.OCPUs}} OCPU, {{.Create.MemoryGB}} GB, {{.Create.DiskGB}} GB disk, {{.Create.Shape}}</dd>
 <dt>Network</dt><dd>{{.Create.Subnet}}, {{if .Create.PublicIP}}with a public address{{else}}no public address{{end}}</dd>

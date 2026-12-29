@@ -44,7 +44,12 @@ func (p Prices) hourly(i oci.Instance, os string, disk oci.BootVolume) (compute,
 	if os == "Windows" {
 		compute += p.WindowsOCPU * i.ShapeConfig.OCPUs
 	}
-	return compute, disk.SizeGB * (p.DiskGBMonth + p.DiskVPUPerMonth*disk.VPUPerGB) / hoursPerMonth, known
+	return compute, p.disk(disk.SizeGB, disk.VPUPerGB), known
+}
+
+// disk is the price of a disk of any kind for an hour.
+func (p Prices) disk(sizeGB, vpuPerGB float64) float64 {
+	return sizeGB * (p.DiskGBMonth + p.DiskVPUPerMonth*vpuPerGB) / hoursPerMonth
 }
 
 // PerDay is the price of a machine for 24 h, running and stopped.

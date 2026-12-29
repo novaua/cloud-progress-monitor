@@ -13,7 +13,7 @@
 <label class="check"><input type="radio" name="disk" value="delete" required{{if eq $.Disk "delete"}} checked{{end}}> Delete it too: everything on it is lost</label>
 <label class="check"><input type="radio" name="disk" value="keep" required{{if eq $.Disk "keep"}} checked{{end}}> Keep it: it goes on costing {{if .DiskKnown}}{{usd .DiskPerDay}} per 24 h{{else}}money{{end}}</label>
 </fieldset>
-<small>A kept disk isn't shown on this page or counted in its costs. Other volumes attached to the machine are always kept.</small>
+<small>A kept disk is listed under Drives from then on. Data drives attached to the machine are always kept, and go on costing money too.</small>
 <label>Type the machine's name, {{$.Op.Name}} <input name="name" autocomplete="off" required></label>
 <button>Continue…</button>
 </form>{{end}}

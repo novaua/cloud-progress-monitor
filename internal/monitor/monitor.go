@@ -26,6 +26,9 @@ type API interface {
 	Image(ctx context.Context, id string) (oci.Image, error)
 	BootVolumeAttachments(ctx context.Context, compartment, ad string) ([]oci.BootVolumeAttachment, error)
 	BootVolume(ctx context.Context, id string) (oci.BootVolume, error)
+	BootVolumes(ctx context.Context, compartment string) ([]oci.Volume, error)
+	Volumes(ctx context.Context, compartment string) ([]oci.Volume, error)
+	VolumeAttachments(ctx context.Context, compartment string) ([]oci.VolumeAttachment, error)
 }
 
 // Machine is one instance as the page shows it.
@@ -55,7 +58,10 @@ type Snapshot struct {
 	Err      string
 	Warnings []string // details that could not be read
 
-	Spent         float64 // USD, all machines ever seen, also deleted ones
+	Drives    []Drive // those that no machine's price includes
+	DrivesErr string  // why they can't be read now; Drives is empty then
+
+	Spent         float64 // USD, all machines and drives ever seen, also deleted ones
 	SpentComplete bool    // false: it may be more
 }
 
@@ -163,7 +169,7 @@ func (m *Monitor) Poll(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	now := m.now()
-	machines, warnings, err := m.read(ctx, now)
+	machines, drives, warnings, err := m.read(ctx, now)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return
@@ -181,10 +187,12 @@ func (m *Monitor) Poll(ctx context.Context) {
 	if err := m.save(); err != nil {
 		warnings = append(warnings, "The state file can't be written: "+err.Error())
 	}
-	spent, complete := m.spent(now)
+	next := Snapshot{Machines: machines, Updated: m.now(), Warnings: warnings, Drives: drives.list, DrivesErr: drives.err}
+	next.Spent, next.SpentComplete = m.spent(now)
+	next.SpentComplete = next.SpentComplete && drives.err == ""
 	m.mu.Lock()
 	old := m.snap
-	m.snap = Snapshot{Machines: machines, Updated: m.now(), Warnings: warnings, Spent: spent, SpentComplete: complete}
+	m.snap = next
 	m.mu.Unlock()
 	if old.Err != "" {
 		m.log.Info("poll works again")
@@ -192,16 +200,24 @@ func (m *Monitor) Poll(ctx context.Context) {
 	if len(warnings) > 0 && !slices.Equal(old.Warnings, warnings) {
 		m.log.Warn("details missing", "warnings", warnings)
 	}
+	if next.DrivesErr != "" && old.DrivesErr != next.DrivesErr {
+		m.log.Warn("the drives can't be read", "err", next.DrivesErr)
+	}
 }
 
-func (m *Monitor) read(ctx context.Context, now time.Time) ([]Machine, []string, error) {
-	var out []Machine
-	var warnings []string
+type drivesRead struct {
+	list []Drive
+	err  string
+}
+
+func (m *Monitor) read(ctx context.Context, now time.Time) (out []Machine, drives drivesRead, warnings []string, err error) {
+	names, booted := map[string]string{}, map[string]bool{}
+	var bootErr error
 	warn := func(what string, err error) { warnings = append(warnings, what+": "+err.Error()) }
 	for _, comp := range m.compartments {
 		instances, err := m.api.Instances(ctx, comp)
 		if err != nil {
-			return nil, nil, err
+			return nil, drives, nil, err
 		}
 		ips := map[string]string{}
 		if len(instances) > 0 {
@@ -214,12 +230,16 @@ func (m *Monitor) read(ctx context.Context, now time.Time) ([]Machine, []string,
 		for _, i := range instances {
 			if !slices.Contains(ads, i.AvailabilityDomain) {
 				ads = append(ads, i.AvailabilityDomain)
-				if err := m.disks(ctx, comp, i.AvailabilityDomain, disks); err != nil {
+				if err := m.disks(ctx, comp, i.AvailabilityDomain, disks, booted); err != nil {
+					bootErr = err
 					warn("Boot volumes", err)
 				}
 			}
 		}
 		for _, i := range instances {
+			if !ended(i.State) {
+				names[i.ID] = i.Name
+			}
 			mc := Machine{ID: i.ID, Name: i.Name, State: i.State, Shape: i.Shape, IP: ips[i.ID],
 				OCPUs: i.ShapeConfig.OCPUs, MemoryGB: i.ShapeConfig.MemoryGB}
 			img, err := m.image(ctx, i.Source.ImageID)
@@ -236,6 +256,13 @@ func (m *Monitor) read(ctx context.Context, now time.Time) ([]Machine, []string,
 			out = append(out, mc)
 		}
 	}
+	// Without the machines' boot disks, those would look like forgotten ones.
+	if bootErr == nil {
+		drives.list, bootErr = m.drives(ctx, now, names, booted)
+	}
+	if bootErr != nil {
+		drives.err = bootErr.Error()
+	}
 	m.forgetOld(now)
 	slices.SortFunc(out, func(a, b Machine) int {
 		if d := order(a.State) - order(b.State); d != 0 {
@@ -243,7 +270,7 @@ func (m *Monitor) read(ctx context.Context, now time.Time) ([]Machine, []string,
 		}
 		return strings.Compare(a.Name, b.Name)
 	})
-	return out, warnings, nil
+	return out, drives, warnings, nil
 }
 
 func order(state string) int {
@@ -358,13 +385,15 @@ func (m *Monitor) image(ctx context.Context, id string) (oci.Image, error) {
 	return img, nil
 }
 
-func (m *Monitor) disks(ctx context.Context, comp, ad string, out map[string]oci.BootVolume) error {
+// disks reads the boot disks of the machines, and marks them in booted.
+func (m *Monitor) disks(ctx context.Context, comp, ad string, out map[string]oci.BootVolume, booted map[string]bool) error {
 	list, err := m.api.BootVolumeAttachments(ctx, comp, ad)
 	if err != nil {
 		return err
 	}
 	var first error
 	for _, a := range list {
+		booted[a.BootVolumeID] = booted[a.BootVolumeID] || holds(a.State)
 		if a.State != "ATTACHED" {
 			continue
 		}
