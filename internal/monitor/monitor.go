@@ -42,6 +42,7 @@ type Machine struct {
 	PerDay                     float64 // USD per 24 h in the present state
 	RunPerDay, StopPerDay      float64 // USD per 24 h when running and when stopped
 	PriceKnown                 bool
+	Free                       bool    // in the account's free tier, with its boot disk
 	Cost                       float64 // USD since first seen
 	CostComplete               bool    // false: some of the time had no known price
 	FirstSeen                  time.Time
@@ -100,6 +101,10 @@ type Monitor struct {
 	// Probe tells whether Windows at this address answers on the Remote
 	// Desktop port; nil: not checked. Set it before the first poll.
 	Probe func(ctx context.Context, ip string) bool
+
+	// Free are the names of machines in the account's free tier: neither they
+	// nor their boot disks cost anything. Set it before the first poll.
+	Free []string
 
 	polling sync.Mutex // held by Poll; guards the next three
 	usage   map[string]*usage
@@ -252,7 +257,18 @@ func (m *Monitor) read(ctx context.Context, now time.Time) (out []Machine, drive
 			compute, diskCost, known := m.prices.hourly(i, img.OS, disk)
 			// Without the OS or the disk, the price would be too low.
 			known = known && img.OS != "" && (hasDisk || i.State == terminated)
+			named := slices.Contains(m.Free, i.Name)
+			if mc.Free = named && known && compute == 0; mc.Free {
+				diskCost = 0
+			} else if named && known && i.State != terminated {
+				warnings = append(warnings, i.Name+" is in freeMachines, but its size isn't free: its costs are counted.")
+			}
 			m.count(i, now, compute, diskCost, known, &mc)
+			if mc.Free { // nor did it cost anything before
+				u := m.usage[i.ID]
+				u.Cost, u.CostPartial, u.OpenSec, u.OpenRunSec = 0, false, 0, 0
+				mc.Cost, mc.CostComplete = 0, true
+			}
 			out = append(out, mc)
 		}
 	}

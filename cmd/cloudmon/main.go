@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -54,6 +55,7 @@ type config struct {
 	MaxPerDay    float64            `json:"maxPerDay"`
 	Budget       *monitor.Budget    `json:"budget"`
 	AutoStop     []control.AutoStop `json:"autoStop"`
+	FreeMachines []string           `json:"freeMachines"`
 	ThisInstance string             `json:"thisInstance"`
 	SSHHost      string             `json:"sshHost"`
 	NewsFile     string             `json:"newsFile"`
@@ -101,6 +103,9 @@ func loadConfig(file string) (*config, error) {
 		if err := c.Budget.Check(); err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
+	}
+	if slices.Contains(c.FreeMachines, "") {
+		return nil, fmt.Errorf("%s: freeMachines has an empty name", file)
 	}
 	if err := control.ValidAutoStop(c.AutoStop); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
@@ -192,7 +197,7 @@ func serve(c *config) error {
 	if err != nil {
 		return err
 	}
-	m.Probe = monitor.ProbeDesktop
+	m.Probe, m.Free = monitor.ProbeDesktop, c.FreeMachines
 	every := time.Duration(c.PollSeconds) * time.Second
 	ctl := control.New(client, m, c.Compartments[0], c.MaxPerDay, control.Self(c.ThisInstance), c.ActionLog, log)
 	if err := ctl.SetAutoStop(c.AutoStop, filepath.Join(filepath.Dir(c.StateFile), "keep.json"), every); err != nil {

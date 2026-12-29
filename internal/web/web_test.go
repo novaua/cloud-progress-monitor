@@ -159,8 +159,9 @@ func TestPage(t *testing.T) {
 	has("never read", "Oracle can't be read: down")
 	r.snap = monitor.Snapshot{Updated: r.at, Machines: []monitor.Machine{
 		{Name: "<script>x</script>", State: "RUNNING", OCPUs: 2, MemoryGB: 16, PerDay: 6.99, PriceKnown: true, Cost: 1.5, CostComplete: true, RunningSince: r.at},
+		{Name: "tiny", State: "RUNNING", PriceKnown: true, Free: true, CostComplete: true},
 		{Name: "odd", State: "STOPPED", PerDay: 0.36}}}
-	has("machines", "&lt;script&gt;", "$6.99", "some prices aren't known", "at least $0.00", `since before <span class="date">2026-12-23 12:00 UTC</span>`, "2 OCPU, 16 GB")
+	has("machines", `data-label="Per 24 h">free</td>`, "&lt;script&gt;", "$6.99", "some prices aren't known", "at least $0.00", `since before <span class="date">2026-12-23 12:00 UTC</span>`, "2 OCPU, 16 GB")
 	if strings.Contains(body(), "<script>") {
 		t.Error("a name isn't escaped")
 	}
