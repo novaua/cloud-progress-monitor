@@ -116,7 +116,7 @@ This has been tried with a simulated account only.
 
 Choose **Delete…** beside a running or stopped machine, choose what happens to its disk, and type its name. The next page asks once more; only then it is deleted, for good.
 
-A disk that you keep goes on costing money, but the monitor doesn't show or count it: find it in the Oracle console under boot volumes. Other volumes attached to the machine are always kept. This has been tried with a simulated account only.
+A disk that you keep goes on costing money: the page lists it under **Drives**, marked as attached to nothing, and counts it. Delete it in the Oracle console under boot volumes. Data drives attached to the machine are always kept, too. This has been tried with a simulated account only.
 
 ## Remote Desktop
 
@@ -255,8 +255,10 @@ For a fixed sum that must last. Add it to `config.json`, then restart `cloudmon`
 The page shows what is used, what is left, and how many days that lasts at the present cost per 24 h. Deleted machines stay in the sum.
 
 - **It only warns.** No machine is stopped or refused because of it, and it can't be seen without opening the page.
-- The sum is the same estimate as the costs in the list. Disks kept after deleting their machine, other volumes and tax are missing in it: compare it with Oracle's bill now and then, and leave some room.
-- "At least" means that some time had no known price, or a machine disappeared while the monitor was off.
+- The sum is the same estimate as the costs in the list. Data drives and boot disks that were kept without their machine are in it, also while machines are off. Backups of disks and tax are missing: compare it with Oracle's bill now and then, and leave some room.
+- "At least" means that some time had no known price, that a machine or drive disappeared while the monitor was off, that a drive was made and deleted between two looks, or that a boot disk was without its machine already when the monitor first saw it.
+- A drive that is older than the monitor counts from the monitor's first look; what it cost before belongs into `usedBefore`.
+- When the drives can't be read, the page says so, and nothing is started, created or made bigger: the limit per day couldn't be checked.
 
 ## Settings
 
@@ -271,7 +273,7 @@ The page shows what is used, what is left, and how many days that lasts at the p
 | `stateFile` | hours and costs so far |
 | `passwordFile` | the password's hash |
 | `actionLog` | every change and its result, one JSON object a line |
-| `maxPerDay` | highest cost per 24 h of all machines together, in USD; 20 by default |
+| `maxPerDay` | highest cost per 24 h of all machines and drives together, in USD; 20 by default |
 | `autoStop` | see [Automatic stop](#automatic-stop); none by default |
 | `newsFile` | see [News](#news); none by default |
 | `budget` | see [Total budget](#total-budget); none by default |
@@ -280,7 +282,7 @@ The page shows what is used, what is left, and how many days that lasts at the p
 | `projects`, `projectsDir` | see [Watch projects](#watch-projects); the folder is for clones and reports, `projects` beside `stateFile` by default |
 | `prices` | replaces the built-in prices, see `internal/monitor/prices.go` |
 
-Costs are estimates from Oracle's list prices of 2026-12-10, counted since the monitor first saw a machine, without free allowances, tax or extra volumes.
+Costs are estimates from Oracle's list prices of 2026-12-10, counted since the monitor first saw a machine, without free allowances, backups of disks or tax.
 
 ## License
 

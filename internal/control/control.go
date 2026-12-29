@@ -128,12 +128,15 @@ func (c *Control) machine(match func(monitor.Machine) bool) (m monitor.Machine, 
 	return m, false
 }
 
-// committed is what all machines cost per 24 h once the changes under way are
+// committed is what all machines and drives cost per 24 h once the changes under way are
 // done, leaving out one Op's own reservation.
 func (c *Control) committed(except string) (float64, error) {
 	s := c.mon.Snapshot()
 	if s.Updated.IsZero() || s.Err != "" {
 		return 0, errors.New("Oracle's list of machines can't be read now, so the cost limit can't be checked. Nothing was changed.")
+	}
+	if s.DrivesErr != "" {
+		return 0, errors.New("Oracle's list of drives can't be read now, so the cost limit can't be checked. Nothing was changed.")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -172,12 +175,18 @@ func (c *Control) committed(except string) (float64, error) {
 	for _, v := range perID { // made, but not listed yet
 		sum += v
 	}
+	for _, d := range s.Drives {
+		if !d.PriceKnown {
+			return 0, fmt.Errorf("The price of the drive %s isn't known, so the cost limit can't be checked. Nothing was changed.", d.Name)
+		}
+		sum += d.PerDay
+	}
 	return sum, nil
 }
 
 func (c *Control) checkLimit(after float64) error {
 	if after > c.maxPerDay+0.005 {
-		return fmt.Errorf("That would cost $%.2f per 24 h for all machines, over your limit of $%.2f. Nothing was changed.", after, c.maxPerDay)
+		return fmt.Errorf("That would cost $%.2f per 24 h for all machines and drives, over your limit of $%.2f. Nothing was changed.", after, c.maxPerDay)
 	}
 	return nil
 }

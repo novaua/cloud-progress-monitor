@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/novaua/cloud-progress-monitor/internal/oci"
 )
@@ -36,6 +37,9 @@ type Server struct {
 	mu        sync.Mutex
 	instances []oci.Instance
 	disks     map[string]oci.BootVolume
+	kept      map[string]bool // machines deleted without their boot disk
+	drives    []oci.Volume
+	attached  map[string]string       // drive to machine, by ID
 	done      map[string]oci.Instance // by retry token
 	changes   []string                // made, not asked for
 	launched  []oci.Launch
@@ -46,11 +50,12 @@ type Server struct {
 	Hide       bool // new machines aren't listed yet
 	HideSize   bool // new sizes aren't listed yet
 	ListFails  bool
+	NoDrives   bool // the drives can't be read
 	NoPassword bool // the initial password isn't there yet
 }
 
 func New(t testing.TB) *Server {
-	s := &Server{t: t, disks: map[string]oci.BootVolume{}, done: map[string]oci.Instance{}, sizes: map[string][2]float64{}}
+	s := &Server{t: t, disks: map[string]oci.BootVolume{}, kept: map[string]bool{}, attached: map[string]string{}, done: map[string]oci.Instance{}, sizes: map[string][2]float64{}}
 	h := httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(h.Close)
 	s.Client = oci.NewClient(&oci.Config{User: "u", Tenancy: "root", Fingerprint: "f", Region: "xx-test-1", Key: key()})
@@ -77,6 +82,20 @@ func (s *Server) add(name, state, shape string, ocpus, memory, disk int) oci.Ins
 	s.instances = append(s.instances, i)
 	s.disks[i.ID] = oci.BootVolume{SizeGB: float64(disk), VPUPerGB: 10}
 	return i
+}
+
+// AddDrive puts a data drive into the account, attached to a machine or, with
+// "", to nothing.
+func (s *Server) AddDrive(name, machine string, sizeGB int, created time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := oci.Volume{ID: "drive-" + name, Name: name, State: "AVAILABLE", Created: created, SizeGB: float64(sizeGB), VPUPerGB: 10}
+	s.drives = append(s.drives, d)
+	for _, i := range s.instances {
+		if i.Name == machine {
+			s.attached[d.ID] = i.ID
+		}
+	}
 }
 
 // SetState changes a machine's state.
@@ -272,6 +291,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			i.State = "TERMINATING"
+			s.kept[i.ID] = q.Get("preserveBootVolume") == "true"
 			s.changes = append(s.changes, "DELETE "+i.Name+how)
 			if s.LoseAnswer {
 				s.LoseAnswer = false
@@ -328,13 +348,38 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/bootVolumeAttachments":
 		out := []oci.BootVolumeAttachment{}
 		for _, i := range s.instances {
-			if i.State != "PROVISIONING" { // comes later, as at Oracle
-				out = append(out, oci.BootVolumeAttachment{InstanceID: i.ID, BootVolumeID: i.ID, State: "ATTACHED"})
+			if i.State != "PROVISIONING" && i.State != "TERMINATED" { // comes later, as at Oracle
+				out = append(out, oci.BootVolumeAttachment{InstanceID: i.ID, BootVolumeID: "boot-" + i.ID, State: "ATTACHED"})
 			}
 		}
 		answer(200, out)
+	case s.NoDrives && (r.URL.Path == "/volumes" || r.URL.Path == "/bootVolumes" || r.URL.Path == "/volumeAttachments"):
+		answer(404, problem{"NotAuthorizedOrNotFound", "no right to read volumes"})
+	case r.URL.Path == "/volumes":
+		answer(200, append([]oci.Volume{}, s.drives...))
+	case r.URL.Path == "/volumeAttachments":
+		out := []oci.VolumeAttachment{}
+		for _, d := range s.drives {
+			if to := s.attached[d.ID]; to != "" {
+				out = append(out, oci.VolumeAttachment{InstanceID: to, VolumeID: d.ID, State: "ATTACHED"})
+			}
+		}
+		answer(200, out)
+	case r.URL.Path == "/bootVolumes":
+		out := []oci.Volume{}
+		for _, i := range s.instances {
+			d := oci.Volume{ID: "boot-" + i.ID, Name: i.Name + " (Boot Volume)", State: "AVAILABLE", SizeGB: s.disks[i.ID].SizeGB, VPUPerGB: 10}
+			if i.State == "PROVISIONING" { // its machine isn't listed with it yet
+				d.Created = time.Now()
+			}
+			if i.State == "TERMINATED" && !s.kept[i.ID] {
+				d.State = "TERMINATED"
+			}
+			out = append(out, d)
+		}
+		answer(200, out)
 	case strings.HasPrefix(r.URL.Path, "/bootVolumes/"):
-		answer(200, s.disks[id])
+		answer(200, s.disks[strings.TrimPrefix(id, "boot-")])
 	case strings.HasPrefix(r.URL.Path, "/images/"):
 		answer(200, oci.Image{OS: "Windows", OSVersion: "Server"})
 	case r.URL.Path == "/images":

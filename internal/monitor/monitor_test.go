@@ -20,6 +20,17 @@ type fake struct {
 	listErr, imageErr error
 	netErr, vnicErr   error
 	diskErr, sizeErr  error
+
+	data, boots             []oci.Volume
+	attached                []oci.VolumeAttachment
+	noBoot                  bool // the boot disk isn't with its machine
+	dataErr, bootErr, atErr error
+}
+
+func (f *fake) Volumes(context.Context, string) ([]oci.Volume, error)     { return f.data, f.dataErr }
+func (f *fake) BootVolumes(context.Context, string) ([]oci.Volume, error) { return f.boots, f.bootErr }
+func (f *fake) VolumeAttachments(context.Context, string) ([]oci.VolumeAttachment, error) {
+	return f.attached, f.atErr
 }
 
 func (f *fake) Instances(context.Context, string) ([]oci.Instance, error) {
@@ -41,6 +52,9 @@ func (f *fake) Image(context.Context, string) (oci.Image, error) {
 func (f *fake) BootVolumeAttachments(context.Context, string, string) ([]oci.BootVolumeAttachment, error) {
 	if f.diskErr != nil {
 		return nil, f.diskErr
+	}
+	if f.noBoot {
+		return []oci.BootVolumeAttachment{{InstanceID: "win", BootVolumeID: "b", State: "DETACHED"}}, nil
 	}
 	return []oci.BootVolumeAttachment{{InstanceID: "win", BootVolumeID: "b", State: "ATTACHED"},
 		{InstanceID: "odd", BootVolumeID: "b", State: "ATTACHED"}}, nil

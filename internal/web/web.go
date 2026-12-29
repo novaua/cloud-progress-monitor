@@ -145,7 +145,7 @@ type pageData struct {
 	monitor.Snapshot
 	Old    bool
 	PerDay float64
-	Exact  bool // every machine's price is known
+	Exact  bool // every machine's and drive's price is known
 	Max    float64
 	Recent []control.Entry
 	Budget *budgetData // nil: none
@@ -173,6 +173,14 @@ func (s *server) page(w http.ResponseWriter, r *http.Request) {
 			d.Exact = false
 		}
 	}
+	for _, v := range d.Drives {
+		if v.PriceKnown {
+			d.PerDay += v.PerDay
+		} else {
+			d.Exact = false
+		}
+	}
+	d.Exact = d.Exact && d.DrivesErr == ""
 	if d.News = s.newsFile != ""; d.News {
 		n, _ := s.readNews() // its page shows the error
 		d.Todo = n.Todo

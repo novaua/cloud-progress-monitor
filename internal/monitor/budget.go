@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Budget is the money for all machines together, for good, in USD. It only
+// Budget is the money for all machines and drives together, for good, in USD. It only
 // makes the page warn: nothing is refused or stopped because of it.
 type Budget struct {
 	Total      float64 `json:"total"`
@@ -46,18 +46,18 @@ func (m *Monitor) forgetOld(now time.Time) {
 		g.LastSeen = now
 		g.RunningSec += u.RunningSec
 		g.Cost += u.Cost
-		g.CostPartial = g.CostPartial || !u.complete() || !ended(u.State)
+		g.CostPartial = g.CostPartial || !u.complete() || !closed(u.State)
 	}
 }
 
-// spent adds up the costs of all machines ever seen. It isn't complete when
-// some time had no known price, or a machine disappeared while it still cost
+// spent adds up the costs of all machines and drives ever seen. It isn't
+// complete when some time had no known price, or one of them disappeared while it still cost
 // money: nobody knows for how long.
 func (m *Monitor) spent(now time.Time) (sum float64, complete bool) {
 	complete = true
 	for id, u := range m.usage {
 		sum += u.Cost
-		if !u.complete() || id != gone && !u.LastSeen.Equal(now) && !ended(u.State) {
+		if !u.complete() || id != gone && !u.LastSeen.Equal(now) && !closed(u.State) {
 			complete = false
 		}
 	}

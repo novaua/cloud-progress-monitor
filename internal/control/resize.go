@@ -107,7 +107,7 @@ func (c *Control) resizable(op *Op, m monitor.Machine) error {
 	op.Before, op.After = before, before // it stays stopped
 	z.AllRunning = before + z.Running - m.StopPerDay
 	if z.Running > z.OldRunning && z.AllRunning > c.maxPerDay+0.005 {
-		return fmt.Errorf("With %s running at that size, all machines would cost $%.2f per 24 h, over your limit of $%.2f. Nothing was changed.", op.Name, z.AllRunning, c.maxPerDay)
+		return fmt.Errorf("With %s running at that size, all machines and drives would cost $%.2f per 24 h, over your limit of $%.2f. Nothing was changed.", op.Name, z.AllRunning, c.maxPerDay)
 	}
 	return nil
 }
