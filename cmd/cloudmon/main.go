@@ -59,6 +59,7 @@ type config struct {
 	ThisInstance string             `json:"thisInstance"`
 	SSHHost      string             `json:"sshHost"`
 	NewsFile     string             `json:"newsFile"`
+	RunsFile     string             `json:"runsFile"`
 	Prices       *monitor.Prices    `json:"prices"`
 
 	Projects    []projects.Project `json:"projects"`
@@ -126,8 +127,10 @@ func loadConfig(file string) (*config, error) {
 			*p.value = filepath.Join(filepath.Dir(file), *p.value)
 		}
 	}
-	if c.NewsFile != "" && !filepath.IsAbs(c.NewsFile) {
-		c.NewsFile = filepath.Join(filepath.Dir(file), c.NewsFile)
+	for _, p := range []*string{&c.NewsFile, &c.RunsFile} {
+		if *p != "" && !filepath.IsAbs(*p) {
+			*p = filepath.Join(filepath.Dir(file), *p)
+		}
 	}
 	if c.ProjectsDir == "" {
 		c.ProjectsDir = filepath.Join(filepath.Dir(c.StateFile), "projects")
@@ -204,7 +207,7 @@ func serve(c *config) error {
 		return err
 	}
 	watched := func() []projects.Status { return projects.Read(c.ProjectsDir, c.Projects) }
-	h, err := web.New(string(hash), c.SSHHost, c.NewsFile, c.Budget, m.Snapshot, watched, ctl, 3*every, log)
+	h, err := web.New(string(hash), c.SSHHost, c.NewsFile, c.RunsFile, c.Budget, m.Snapshot, watched, ctl, 3*every, log)
 	if err != nil {
 		return err
 	}
