@@ -275,6 +275,7 @@ The page shows what is used, what is left, and how many days that lasts at the p
 | `actionLog` | every change and its result, one JSON object a line |
 | `maxPerDay` | highest cost per 24 h of all machines and drives together, in USD; 20 by default |
 | `autoStop` | see [Automatic stop](#automatic-stop); none by default |
+| `freeMachines` | names of machines in Oracle's Always Free tier. They and their boot disks count as free, also for the time before. A machine whose size costs money is counted all the same, and the page says so |
 | `newsFile` | see [News](#news); none by default |
 | `budget` | see [Total budget](#total-budget); none by default |
 | `thisInstance` | `auto` asks Oracle's metadata service which machine this is; `none` when it isn't one of Oracle's; or an OCID |
